@@ -26,11 +26,17 @@ function render(){
     }).join("")+
   '</div></nav>';
   renderSync();
-  document.querySelectorAll(".nav-btn").forEach(function(b){b.onclick=function(){state.view=b.dataset.view;window.scrollTo(0,0);render()}});
+  document.querySelectorAll(".nav-btn").forEach(function(b){b.onclick=function(){go(b.dataset.view)}});
   $("#refresh-btn").onclick=function(){toast("በማደስ ላይ…");loadContent().then(function(ok){if(ok)toast("ታድሷል ✓")})};
   bindView();
 }
-function go(v){state.view=v;window.scrollTo(0,0);render()}
+function go(v){
+  state.view=v;window.scrollTo(0,0);render();
+  /* Opening Home/Files/ማስታወቂያዎች pulls the latest published
+     content right away; loadContent re-renders if it changed. */
+  if(state.session&&(v==="home"||v==="files"||v==="news"))
+    loadContent(true).catch(function(){});
+}
 
 function bindView(){
   document.querySelectorAll("[data-go]").forEach(function(b){b.onclick=function(){go(b.dataset.go)}});

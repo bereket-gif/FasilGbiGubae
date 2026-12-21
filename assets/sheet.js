@@ -35,6 +35,9 @@ function closeFullPage(fromPop){
   fullBlobUrls=[];
   $("#modal-root").innerHTML="";
   document.body.style.overflow="";
+  /* New content arrived while this page was open (e.g. a file the
+     admin just published): refresh the list underneath now. */
+  if(state.contentDirty){state.contentDirty=false;if(state.session)render()}
   if(!fromPop&&fullPagePushed){
     fullPagePushed=false;
     try{history.back()}catch(e){}

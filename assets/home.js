@@ -51,5 +51,14 @@ function viewHome(){
     '<button class="tile" data-go="files"><span class="ic">📁</span>ፋይሎች</button>'+
     '<button class="tile" data-go="about"><span class="ic">⛪</span>ስለ እኛ</button></div>';
 
+  /* newest files, so a file the admin just published is visible on
+     home at once (full list stays on the Files page) */
+  var files=(c.files||[]).slice(0,3);
+  if(files.length){
+    h+='<div class="sec-head"><h2>📁 አዲስ ፋይሎች</h2>'+
+      '<button class="more" data-go="files">ሁሉንም ›</button></div>'+
+      files.map(fileItem).join("");
+  }
+
   return h;
 }

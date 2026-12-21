@@ -1,8 +1,8 @@
 /* ---------- announcements + optional attached file ----------
    A ማስታወቂያ needs only a title and detail text — no link is ever
-   asked for. The admin may optionally attach one file (uploaded to
-   the ጉባኤ's Google Drive folder, or saved in a Firebase doc as
-   fallback). When a file is attached it is shown FIRST in the
+   asked for. The admin may optionally attach one file (uploaded
+   straight to the ጉባኤ's Google Drive folder only). When a file
+   is attached it is shown FIRST in the
    announcement — the image itself if it is an image — and the
    title/detail below it. No file = the announcement posts as-is. */
 function attFile(entry){

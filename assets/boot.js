@@ -8,13 +8,19 @@ if(state.session){
   refreshSession().then(function(ok){
     if(!ok&&state.session&&state.session.expiresAt<Date.now()){signOut();return}
     registerUser();
-    loadContent().then(function(){if(state.admin)saveContent().then(function(){safeRender()})}).catch(function(){});
+    /* Load only — never save on boot. Saving the local cache back
+       here could overwrite newer published content (e.g. a file
+       just added) with this device's older copy. */
+    loadContent().catch(function(){});
   }).catch(function(){});
 }else{
   renderAuth();
 }
-setInterval(function(){if(state.session&&!document.hidden)loadContent(true).then(function(){if(state.view==="news"||state.view==="home"||state.view==="files")safeRender()}).catch(function(){})},45000);
+/* Live sync: poll every 15s; loadContent re-renders by itself when
+   new content actually arrives, so a file the admin publishes
+   appears on members' Files page/home without a manual refresh. */
+setInterval(function(){if(state.session&&!document.hidden)loadContent(true).catch(function(){})},15000);
 document.addEventListener("visibilitychange",function(){if(!document.hidden&&state.session)loadContent(true).catch(function(){})});
 window.addEventListener("online",function(){
-  if(state.session)loadContent(true).then(function(){if(state.view==="news"||state.view==="home"||state.view==="files")safeRender()}).catch(function(){});
+  if(state.session)loadContent(true).catch(function(){});
 });

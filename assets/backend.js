@@ -161,6 +161,7 @@ function packDoc(obj){
   return {fields:{data:{stringValue:JSON.stringify(obj)},updatedAt:{integerValue:String(Date.now())}}};
 }
 var CONTENT_PATHS=["fasilGbiGubae/content","reduogAdmin/fasil-gbi-gubae"];
+var contentSaveInFlight=0;
 function loadContent(silent){
   if(!state.session||!state.session.idToken){state.sync="err";renderSync();return Promise.resolve(false)}
   var found=null, readable=false;
@@ -183,11 +184,58 @@ function loadContent(silent){
         .then(function(doc){var d=docData(doc);if(d&&d.fasilContent)found=d.fasilContent}).catch(function(){});
     }
   }).then(function(){
-    if(found){state.content=normalizeContent(found);lsSet("fasil-content-cache",state.content)}
+    var changed=false;
+    if(found){
+      /* Never let a stale read wipe newer local content: a poll that
+         started before the admin published can return after the save
+         with the old doc, and replacing state.content with it made
+         the just-added file vanish. Only a strictly newer server
+         copy (or one while nothing is saving) may replace local. */
+      var localAt=state.content.updatedAt||0, foundAt=found.updatedAt||0;
+      var adminPanelOpen=state.admin&&typeof fullPageOpen!=="undefined"&&fullPageOpen;
+      /* A server copy carrying an entry this device has never seen
+         (a newly published file/ማስታወቂያ) is new even if the admin
+         phone's clock made its updatedAt look older — apply it. A
+         merely stale copy has no unseen ids, so it cannot wipe. */
+      var hasUnseen=["files","news","announcements","lyricsExtra"].some(function(k){
+        var seen={};(state.content[k]||[]).forEach(function(x){if(x&&x.id!=null)seen[String(x.id)]=1});
+        return (found[k]||[]).some(function(x){return x&&x.id!=null&&!seen[String(x.id)]});
+      });
+      if((foundAt>localAt||hasUnseen)&&!adminPanelOpen){
+        var next=normalizeContent(found);
+        changed=JSON.stringify(next)!==JSON.stringify(state.content);
+        state.content=next;lsSet("fasil-content-cache",state.content);
+      }
+    }
     state.sync=readable?"on":"err";renderSync();
-    if(!silent) render();
+    /* Live for members: when a poll actually brings new content
+       (e.g. a file the admin just published) re-render at once,
+       even on a silent poll — unless a full-screen page is open. */
+    if(changed&&typeof fullPageOpen!=="undefined"&&fullPageOpen)state.contentDirty=true;
+    if(!silent||(changed&&!(typeof fullPageOpen!=="undefined"&&fullPageOpen))) render();
     checkAnnouncement();
     return readable;
+  });
+}
+/* Read the published docs back and confirm a file entry is really
+   there for members, so "published" is never claimed on a save that
+   landed only in local cache. Resolves true/false, or null when the
+   read-back itself could not be done. */
+function verifyPublishedFile(id){
+  var newest=null,readable=false,chain=Promise.resolve();
+  CONTENT_PATHS.forEach(function(path){
+    chain=chain.then(function(){
+      return fsFetch(path).then(function(r){
+        if(!r.ok)return null;readable=true;return r.json();
+      }).then(function(doc){
+        var c=docData(doc);
+        if(c&&c.v&&(!newest||(c.updatedAt||0)>(newest.updatedAt||0)))newest=c;
+      }).catch(function(){});
+    });
+  });
+  return chain.then(function(){
+    if(!readable||!newest)return null;
+    return (newest.files||[]).some(function(f){return f&&String(f.id)===String(id)});
   });
 }
 function saveContent(){
@@ -199,19 +247,28 @@ function saveContent(){
     return Promise.resolve(false);
   }
   var body=JSON.stringify(packDoc(state.content));
-  function attempt(i){
-    if(i>=CONTENT_PATHS.length){
-      /* last resort: admin's own doc, so work is never lost */
-      return fsFetch("users/"+state.session.uid,{method:"PATCH",
-        body:JSON.stringify(packDoc({fasilContent:state.content}))})
-        .then(function(r){return r.ok}).catch(function(){return false})
-        .then(function(saved){state.published=false;return saved});
-    }
-    return fsFetch(CONTENT_PATHS[i],{method:"PATCH",body:body})
-      .then(function(r){if(r.ok){state.published=true;return true}return attempt(i+1)})
-      .catch(function(){return attempt(i+1)});
-  }
-  return attempt(0).then(function(saved){
+  contentSaveInFlight++;
+  /* Write BOTH published docs, not just the first that accepts:
+     members read whichever their rules allow and take the newest,
+     so a file written to only one doc could stay invisible to a
+     member who can only read the other. */
+  var chain=Promise.resolve(),anyPublished=false;
+  CONTENT_PATHS.forEach(function(path){
+    chain=chain.then(function(){
+      return fsFetch(path,{method:"PATCH",body:body})
+        .then(function(r){if(r.ok)anyPublished=true})
+        .catch(function(){});
+    });
+  });
+  return chain.then(function(){
+    if(anyPublished){state.published=true;return true}
+    /* last resort: admin's own doc, so work is never lost */
+    return fsFetch("users/"+state.session.uid,{method:"PATCH",
+      body:JSON.stringify(packDoc({fasilContent:state.content}))})
+      .then(function(r){return r.ok}).catch(function(){return false})
+      .then(function(saved){state.published=false;return saved});
+  }).then(function(saved){
+    contentSaveInFlight--;
     state.sync=saved?"on":"err";renderSync();
     if(saved&&!state.published)
       toast("⚠️ ተቀምጧል፣ ግን ለአባላት ገና አልደረሰም — የአስተዳዳሪ ገጹን ይመልከቱ።");
@@ -245,8 +302,8 @@ function registerUser(name,retried){
    file downloads its chunk docs and reassembles it full-screen.
    One Firestore doc holds at most ~1 MiB, so each chunk keeps
    600,000 base64 characters (~450 KB of file) — safely under the
-   limit even wrapped in JSON. Files up to 10 MB upload this way;
-   bigger files still go in by link (URL). */
+   limit even wrapped in JSON. Legacy only: new admin uploads go
+   straight to Google Drive (see below), never by link/URL. */
 var FILE_MAX_BYTES=10*1024*1024;
 var FILE_CHUNK_B64=600000;
 function fileChunkPath(id,i){return "fasilGbiGubae/file-"+id+"-"+i}

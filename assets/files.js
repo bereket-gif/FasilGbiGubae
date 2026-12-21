@@ -111,11 +111,13 @@ function fileBody(f,src,downloadHref,textContent){
     (f.url?'<a class="btn ghost" href="'+esc(f.url)+'" target="_blank" rel="noopener noreferrer">በአሳሹ ክፈት ↗</a>':"")+
     '</div>';
   var head=(f.desc?'<p class="file-desc">'+esc(f.desc)+'</p>':"");
-  if(kind==="pdf"||kind==="drive"||kind==="office"||kind==="link"||(kind==="text"&&f.url&&!src)){
-    var embed=kind==="drive"?drivePreviewUrl(f.url)
-      :kind==="office"&&f.url
-        ?"https://view.officeapps.live.com/op/view.aspx?src="+encodeURIComponent(f.url)
-        :(src||f.url||"");
+  var embed=kind==="drive"&&f.url?drivePreviewUrl(f.url)
+    :kind==="office"&&f.url
+      ?"https://view.officeapps.live.com/op/view.aspx?src="+encodeURIComponent(f.url)
+      :(src||f.url||"");
+  /* An entry posted with no file (file is optional) has nothing to
+     embed — it falls through to the title/description view below. */
+  if(embed&&(kind==="pdf"||kind==="drive"||kind==="office"||kind==="link"||(kind==="text"&&f.url&&!src))){
     return '<div class="file-view">'+head+
       '<iframe class="file-frame" src="'+esc(embed)+'" title="'+esc(f.title)+'" allowfullscreen></iframe>'+
       (kind==="link"?'<p class="file-note">ገጹ ባዶ ከሆነ «በአሳሹ ክፈት» የሚለውን ይጫኑ።</p>':"")+
@@ -145,7 +147,8 @@ function fileBody(f,src,downloadHref,textContent){
     '<h2>'+esc(f.title)+'</h2>'+
     (f.desc?'<p class="mut">'+esc(f.desc)+'</p>':"")+
     '<p class="mut small">'+fmtDate(f.date)+(f.size?" · "+fmtSize(f.size):"")+'</p>'+
-    '<p>ይህ ፋይል እዚህ በቀጥታ አይታይም — አውርደው ይክፈቱት።</p></div>'+actions+'</div>';
+    ((f.url||f.dataUrl||f.downloadUrl||isStoredFile(f))
+      ?'<p>ይህ ፋይል እዚህ በቀጥታ አይታይም — አውርደው ይክፈቱት።</p>':"")+'</div>'+actions+'</div>';
 }
 function openFile(id){
   var f=(state.content.files||[]).filter(function(x){return String(x.id)===String(id)})[0];
