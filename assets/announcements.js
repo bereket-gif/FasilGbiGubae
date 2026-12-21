@@ -15,9 +15,7 @@ function attFile(entry){
 }
 function attIsImage(f){
   if(!f)return false;
-  var mime=String(f.mime||"").toLowerCase();
-  if(mime.indexOf("image/")===0)return true;
-  return /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(String(f.fileName||""));
+  return fileKind(f)==="image";
 }
 function attImageSrc(f){
   if(!f||!attIsImage(f))return "";

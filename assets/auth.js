@@ -53,7 +53,7 @@ function renderAuth(msg,okMsg){
       authWithRetry("signInWithPassword",{email:email,password:pass,returnSecureToken:true},2).then(function(r){
         if(r.ok){
           state.admin=false;lsDel("fasil-admin");saveSession(r.data);
-          enterApp();return;
+          enterUnlessBlocked();return;
         }
         renderAuth(authError(r.data.error&&r.data.error.message));
       }).catch(function(err){renderAuth(netErrorMsg(err))});
@@ -77,7 +77,7 @@ function renderAuth(msg,okMsg){
       function signedUp(r){
         state.admin=false;lsDel("fasil-admin");saveSession(r.data,name);
         authCall("update",{idToken:r.data.idToken,displayName:name,returnSecureToken:false}).catch(function(){});
-        enterApp(name);
+        enterUnlessBlocked(name);
       }
       /* The account can exist even when sign-up looks like it failed:
          the request reached Firebase and created it, but the response
@@ -129,10 +129,19 @@ function adminLogin(user,pass,btn){
     renderAuth("የተጠቃሚ ስሙ ወይም የይለፍ ቃሉ ትክክል አይደለም።");
   }).catch(function(err){renderAuth(netErrorMsg(err))});
 }
-function signOut(){
+function signOut(msg){
   state.session=null;state.admin=false;state.view="home";state.authTab="signin";
   lsDel("fasil-session");lsDel("fasil-admin");
-  renderAuth(null,"ወጥተዋል። እንደገና እንገናኛለን!");
+  if(typeof fullPageOpen!=="undefined"&&fullPageOpen)closeFullPage();
+  renderAuth(msg||null,msg?null:"ወጥተዋል። እንደገና እንገናኛለን!");
+}
+/* Banned/deleted members never enter: check the Firebase
+   moderation state after auth, before the app renders. */
+function enterUnlessBlocked(name){
+  fetchUserBlock().then(function(rec){
+    if(rec){signOut(blockedMessage(rec));return}
+    enterApp(name);
+  }).catch(function(){enterApp(name)});
 }
 function enterApp(name){
   /* Auth already succeeded by the time we get here. Nothing below —

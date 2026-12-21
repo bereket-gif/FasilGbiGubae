@@ -14,6 +14,7 @@ var SEED={
   announcements:[],
   files:[],
   lyricsExtra:[],
+  userAdmin:{},
   about:{title:"ስለ ፋሲል ግቢ ጉባኤ",body:""},
   updatedAt:0
 };

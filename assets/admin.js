@@ -90,10 +90,11 @@ function expiryText(entry){
 }
 
 function attachFieldHtml(){
-  return '<div class="field"><label>ፋይል አያይዝ (ካለ ብቻ)</label>'+
-    '<p class="mut small" style="margin:0 0 8px">ፋይል ከሌለ ባዶ ተወው — ማስታወቂያው በርዕስና በዝርዝር ብቻ ይለጠፋል። '+
+  return '<div class="field"><label>ፋይል አያይዝ (ካለ ብቻ · ማንኛውም ፋይል)</label>'+
+    '<p class="mut small" style="margin:0 0 8px">PDF, MP3, MP4, ምስል — ማንኛውም የፋይል አይነት ይቻላል። '+
+    'ፋይል ከሌለ ባዶ ተወው — ማስታወቂያው በርዕስና በዝርዝር ብቻ ይለጠፋል። '+
     'ፋይል ካያያዝክ መጀመሪያ ፋይሉ ይታያል (ምስል ከሆነ ምስሉ ራሱ)፣ ከዚያ ዝርዝሩ ከታች ይመጣል።</p>'+
-    '<input id="f-attach" type="file">'+
+    '<input id="f-attach" type="file" accept="*/*">'+
     '<div class="mut small" id="f-attach-info" style="margin-top:6px"></div>'+
     '<div id="f-attach-preview"></div>'+
     '<button type="button" class="btn ghost sm hidden" id="f-attach-remove" style="margin-top:8px">የተያያዘውን ፋይል አስወግድ</button></div>'+
@@ -117,7 +118,7 @@ function bindAttach(st){
     info.textContent="📎 "+file.name+" · "+fmtSize(file.size)+
       (file.size>DRIVE_MAX_BYTES?" — ከ100 MB በላይ ነው፤ ትንሽ ፋይል ምረጥ።":"");
     prev.innerHTML="";
-    if(/^image\//.test(file.type||"")){
+    if(/^image\//.test(bestFileMime(file))){
       var img=document.createElement("img");
       img.className="attach-preview";img.alt=file.name;
       img.src=URL.createObjectURL(file);
@@ -149,15 +150,13 @@ function setExistingAttach(st,entry){
 function uploadAttachment(st,file,title){
   var key=file.name+"|"+file.size+"|"+file.lastModified;
   if(st.pending&&st.pendingKey===key)return Promise.resolve(st.pending);
-  var clientId=driveClientId();
   if(file.size>DRIVE_MAX_BYTES)return Promise.reject(new Error("too-big"));
-  if(!clientId)return Promise.reject(new Error("no-drive"));
   attProgress(0,"ፋይሉን በመላክ ላይ…");
-  return driveUploadFile(file,clientId,function(sent,total){
+  return driveUploadFile(file,function(sent,total){
     var pct=total?Math.round(sent/total*100):0;
     attProgress(pct,"ፋይሉን በመላክ ላይ… "+fmtSize(sent)+" / "+fmtSize(total)+" ("+pct+"%)");
   }).then(function(res){
-    var att={id:uid(),title:title,fileName:file.name,mime:file.type||"",
+    var att={id:uid(),title:title,fileName:file.name,mime:bestFileMime(file),
       size:file.size,stored:"drive",driveId:res.id,driveFolderId:DRIVE_FOLDER_ID,
       url:res.webViewLink,downloadUrl:res.webContentLink,date:Date.now()};
     st.pending=att;st.pendingKey=key;return att;
@@ -281,10 +280,10 @@ function adminPanel(kind){
   else if(kind==="files"){
     p.innerHTML=
     '<div class="card"><h3>📁 ፋይል ከስልክ / ኮምፒውተር ጨምር</h3>'+
-      '<p class="mut small">ፋይል ካለ ለሁሉም አባላት ራሱ ይደርሳል። እስከ <b>100 MB</b>። ፋይል ከሌለ ባዶ ተወው — ስሙና መግለጫው ብቻ ይለጠፋል።</p>'+
+      '<p class="mut small">PDF, MP3, MP4, ምስል, Word, ZIP — <b>ማንኛውም የፋይል አይነት</b> ይቻላል። ፋይል ካለ ለሁሉም አባላት ራሱ ይደርሳል። እስከ <b>100 MB</b>። ፋይል ከሌለ ባዶ ተወው — ስሙና መግለጫው ብቻ ይለጠፋል።</p>'+
       '<div class="field"><label>የፋይሉ ስም</label><input id="f-title" placeholder="ለምሳሌ፡ የጸሎት መጽሐፍ PDF"></div>'+
       '<div class="field"><label>መግለጫ (ካለ)</label><input id="f-desc" placeholder="ስለ ፋይሉ አጭር መግለጫ"></div>'+
-      '<div class="field"><label>ፋይል ምረጥ (ካለ ብቻ · እስከ 100 MB)</label><input id="f-file" type="file">'+
+      '<div class="field"><label>ፋይል ምረጥ (ማንኛውም አይነት · ካለ ብቻ · እስከ 100 MB)</label><input id="f-file" type="file" accept="*/*">'+
       '<div class="mut small" id="f-file-info" style="margin-top:6px"></div></div>'+
       '<div id="f-progress" class="hidden"><div class="up-progress"><i id="f-progress-bar"></i></div>'+
       '<p class="mut small" id="f-progress-msg" style="margin:6px 0 0"></p></div>'+
@@ -352,7 +351,7 @@ function adminPanel(kind){
     }
     $("#f-file").onchange=function(){
       var file=this.files[0],info=$("#f-file-info");
-      if(!file){info.textContent="";return}
+        if(!file){info.textContent="";return}
       if(!$("#f-title").value.trim())
         $("#f-title").value=file.name.replace(/\.[^.]+$/,"");
       info.textContent=file.name+" · "+fmtSize(file.size)+
@@ -370,17 +369,16 @@ function adminPanel(kind){
       }
       if(pick.file.size>DRIVE_MAX_BYTES)
         return toast("ፋይሉ ከ100 MB በላይ ነው። ትንሽ ፋይል ምረጥ።");
-      var clientId=driveClientId();
       setBusy(true);
       setProgress(0,"ፋይሉን በመላክ ላይ…");
-      driveUploadFile(pick.file,clientId,function(sent,total){
+      driveUploadFile(pick.file,function(sent,total){
         var pct=total?Math.round(sent/total*100):0;
         setProgress(pct,"ፋይሉን በመላክ ላይ… "+fmtSize(sent)+" / "+fmtSize(total)+" ("+pct+"%)");
       }).then(function(res){
         var entry={id:uid(),title:pick.title,desc:pick.desc,stored:"drive",
           driveId:res.id,driveFolderId:DRIVE_FOLDER_ID,
           url:res.webViewLink,downloadUrl:res.webContentLink,
-          fileName:pick.file.name,mime:pick.file.type||"",size:pick.file.size,
+          fileName:pick.file.name,mime:bestFileMime(pick.file),size:pick.file.size,
           date:Date.now()};
         return publishEntry(entry,res.shared
           ?"ፋይሉ ተቀምጦ ለአባላት ደርሷል ✓"
@@ -407,7 +405,6 @@ function adminPanel(kind){
       '<div class="field"><label>የመዝሙሩ ስም</label><input id="f-title" placeholder="የመዝሙር ርዕስ"></div>'+
       '<div class="field"><label>ዘማሪ</label><input id="f-artist" placeholder="የዘማሪ ስም"></div>'+
       '<div class="field"><label>ግጥም</label><textarea id="f-plain" style="min-height:160px" placeholder="ግጥሙን እዚህ ይጻፉ…"></textarea></div>'+
-      '<div class="field"><label>ከጊዜ ጋር ግጥም / Synced LRC (ካለ)</label><textarea id="f-synced" placeholder="[00:12.00] የመጀመሪያ መስመር"></textarea></div>'+
       '<button class="btn block" id="f-save" style="margin-top:14px">መዝሙሩን ጨምር ✓</button></div>'+
       (c.lyricsExtra||[]).map(function(l){
         return '<div class="row-item"><div class="grow"><b>'+esc(l.title)+'</b><div class="mut small">'+esc(l.artist||"")+'</div></div>'+
@@ -417,7 +414,7 @@ function adminPanel(kind){
       var t=$("#f-title").value.trim(),pl=$("#f-plain").value.trim();
       if(!t||!pl)return toast("የመዝሙሩን ስም እና ግጥም ይጻፉ።");
       c.lyricsExtra.unshift({id:"x"+uid(),title:t,artist:$("#f-artist").value.trim(),
-        plain:pl,synced:$("#f-synced").value.trim()});
+        plain:pl});
       afterSave("መዝሙሩ ተጨምሯል 🎵");
     };
     p.querySelectorAll("[data-del-lyr]").forEach(function(b){b.onclick=function(){
@@ -437,15 +434,143 @@ function adminPanel(kind){
   }
   else if(kind==="users"){
     p.innerHTML='<div class="card empty">👥 በመጫን ላይ…</div>';
-    loadUsers().then(function(users){
-      if(!document.contains(p))return;
-      p.innerHTML='<div class="sec-head"><h2>👥 ተጠቃሚዎች ('+users.length+')</h2></div>'+
-        (users.length?users.map(function(u){
-          return '<div class="row-item"><div class="avatar" style="width:46px;height:46px;flex-basis:46px;font-size:1.1rem">'+
-            esc((u.name||u.email||"?").charAt(0).toUpperCase())+'</div>'+
-            '<div class="grow"><b>'+esc(u.name||"—")+'</b><div class="mut small" style="word-break:break-all">'+esc(u.email||"")+'</div>'+
-            '<div class="mut small">የመጨረሻ መግባት: '+(u.lastSeen?fmtDate(u.lastSeen):"—")+'</div></div></div>';
-        }).join(""):'<div class="card empty">እስካሁን የተመዘገበ አባል የለም።</div>');
-    }).catch(function(){if(document.contains(p))p.innerHTML='<div class="card empty">👥 ዝርዝሩን ማምጣት አልተቻለም።<br>እባክዎ እንደገና ይሞክሩ።</div>'});
+    renderAdminUsers(p);
   }
+}
+
+/* ---------- admin: users (see / edit / delete / ban / unban) ----------
+   Every action publishes through Firebase (saveUserAdmin), so it
+   syncs to the member's devices: banned/deleted members cannot
+   sign in or keep using the app, unban/restore lets them back in. */
+function userStatusChip(u){
+  if(u.deleted)return '<span class="chip status-deleted">ተሰርዟል</span>';
+  if(u.banned)return '<span class="chip status-banned">ታግዷል</span>';
+  return '<span class="chip status-active">ንቁ</span>';
+}
+function adminUserRow(u){
+  var uid=esc(u.uid);
+  var actions='<button class="btn ghost sm" data-user-edit="'+uid+'">✏️ አርትዕ</button>';
+  if(u.deleted){
+    actions+='<button class="btn green sm" data-user-restore="'+uid+'">♻️ መልስ</button>';
+  }else{
+    actions+=u.banned
+      ? '<button class="btn green sm" data-user-unban="'+uid+'">✅ እገዳ አንሳ</button>'
+      : '<button class="btn sm" data-user-ban="'+uid+'">🚫 እገድ</button>';
+    actions+='<button class="btn danger sm" data-user-del="'+uid+'">🗑 ሰርዝ</button>';
+  }
+  return '<div class="row-item user-row"><div class="avatar" style="width:46px;height:46px;flex-basis:46px;font-size:1.1rem">'+
+    esc((u.name||u.email||"?").charAt(0).toUpperCase())+'</div>'+
+    '<div class="grow"><b>'+esc(u.name||"—")+'</b> '+userStatusChip(u)+
+    '<div class="mut small" style="word-break:break-all">'+esc(u.email||"")+'</div>'+
+    '<div class="mut small">የመጨረሻ መግባት: '+(u.lastSeen?fmtDate(u.lastSeen):"—")+'</div>'+
+    '<div class="user-actions">'+actions+'</div></div></div>';
+}
+function renderAdminUsers(p){
+  loadUsers().then(function(users){
+    if(!document.contains(p))return;
+    var active=users.filter(function(u){return !u.deleted&&!u.banned}).length;
+    var banned=users.filter(function(u){return u.banned&&!u.deleted}).length;
+    p.innerHTML='<div class="sec-head"><h2>👥 ተጠቃሚዎች ('+users.length+')</h2></div>'+
+      '<p class="mut small" style="margin:2px 2px 0">ንቁ: '+active+' · የታገዱ: '+banned+
+      ' · የታገደ ተጠቃሚ መግባትም መተግበሪያውን መጠቀምም አይችልም።</p>'+
+      '<input class="search" id="user-search" type="search" placeholder="🔍 ተጠቃሚ ፈልግ… (ስም / ኢሜይል)">'+
+      '<div id="user-list">'+(users.length?users.map(adminUserRow).join(""):
+        '<div class="card empty">እስካሁን የተመዘገበ አባል የለም።</div>')+'</div>';
+    bindAdminUsers(p,users);
+    var input=$("#user-search",p);
+    if(input)input.addEventListener("input",function(){
+      var q=input.value.trim().toLowerCase();
+      var list=users.filter(function(u){
+        return !q||((u.name||"")+" "+(u.email||"")).toLowerCase().indexOf(q)>-1;
+      });
+      $("#user-list",p).innerHTML=list.length?list.map(adminUserRow).join(""):
+        '<div class="card empty">🔍 «'+esc(input.value)+'» አልተገኘም።</div>';
+      bindAdminUsers(p,users);
+    });
+  }).catch(function(){
+    if(document.contains(p))p.innerHTML='<div class="card empty">👥 ዝርዝሩን ማምጣት አልተቻለም።<br>እባክዎ እንደገና ይሞክሩ።</div>';
+  });
+}
+function bindAdminUsers(p,users){
+  function find(uid){
+    return users.filter(function(u){return String(u.uid)===String(uid)})[0];
+  }
+  function act(btn,user,patch,msg){
+    btn.disabled=true;btn.textContent="በመላክ ላይ…";
+    saveUserAdmin(user,patch).then(function(ok){
+      if(ok)toast(msg);
+      else toast("እባክዎ እንደገና ይሞክሩ።");
+      renderAdminUsers(p);
+    }).catch(function(){
+      toast("እባክዎ እንደገና ይሞክሩ።");
+      renderAdminUsers(p);
+    });
+  }
+  /* Destructive actions ask once inline: first tap arms the button,
+     second tap does it. */
+  function confirmAct(btn,label,fn){
+    if(btn.dataset.armed){fn();return}
+    btn.dataset.armed="1";btn.textContent=label;
+    setTimeout(function(){
+      if(document.contains(btn)&&btn.dataset.armed){
+        delete btn.dataset.armed;btn.textContent=btn.dataset.label;
+      }
+    },4000);
+  }
+  p.querySelectorAll("[data-user-edit]").forEach(function(b){
+    b.onclick=function(){adminEditUser(p,find(b.dataset.userEdit))};
+  });
+  p.querySelectorAll("[data-user-ban]").forEach(function(b){
+    b.dataset.label=b.textContent;
+    b.onclick=function(){
+      var u=find(b.dataset.userBan);
+      confirmAct(b,"እርግጠኛ? እንደገና ጫን",function(){
+        act(b,u,{banned:true},"ተጠቃሚው ታግዷል 🚫");
+      });
+    };
+  });
+  p.querySelectorAll("[data-user-unban]").forEach(function(b){
+    b.onclick=function(){
+      act(b,find(b.dataset.userUnban),{banned:false},"እገዳው ተነስቷል ✅");
+    };
+  });
+  p.querySelectorAll("[data-user-del]").forEach(function(b){
+    b.dataset.label=b.textContent;
+    b.onclick=function(){
+      var u=find(b.dataset.userDel);
+      confirmAct(b,"እርግጠኛ? እንደገና ጫን",function(){
+        act(b,u,{deleted:true,banned:false},"ተጠቃሚው ተሰርዟል 🗑");
+      });
+    };
+  });
+  p.querySelectorAll("[data-user-restore]").forEach(function(b){
+    b.onclick=function(){
+      act(b,find(b.dataset.userRestore),{deleted:false,banned:false},
+        "ተጠቃሚው ተመልሷል ♻️");
+    };
+  });
+}
+function adminEditUser(p,u){
+  if(!u)return;
+  p.innerHTML='<div class="card"><h3>✏️ ተጠቃሚ አርትዕ</h3>'+
+    '<div class="field"><label>ሙሉ ስም</label><input id="u-name" value="'+esc(u.name||"")+'"></div>'+
+    '<div class="field"><label>ኢሜይል (የመግቢያ ኢሜይል)</label>'+
+    '<input value="'+esc(u.email||"")+'" disabled></div>'+
+    '<p class="mut small">ሁኔታ: '+(u.deleted?"ተሰርዟል":u.banned?"ታግዷል":"ንቁ")+
+    ' · የመጨረሻ መግባት: '+(u.lastSeen?fmtDate(u.lastSeen):"—")+'</p>'+
+    '<button class="btn block" id="u-save" style="margin-top:14px">አስቀምጥ ✓</button>'+
+    '<button class="btn ghost block" id="u-back" style="margin-top:10px">ተመለስ</button></div>';
+  $("#u-back",p).onclick=function(){renderAdminUsers(p)};
+  $("#u-save",p).onclick=function(){
+    var name=$("#u-name",p).value.trim();
+    if(!name)return toast("የተጠቃሚውን ስም ይጻፉ።");
+    var btn=$("#u-save",p);btn.disabled=true;btn.textContent="በመላክ ላይ…";
+    saveUserAdmin(u,{name:name}).then(function(ok){
+      toast(ok?"ተጠቃሚው ተቀይሯል ✓":"እባክዎ እንደገና ይሞክሩ።");
+      renderAdminUsers(p);
+    }).catch(function(){
+      toast("እባክዎ እንደገና ይሞክሩ።");
+      renderAdminUsers(p);
+    });
+  };
 }

@@ -94,6 +94,7 @@ function normalizeContent(c){
   ["news","announcements","files","lyricsExtra"].forEach(function(k){
     if(!Array.isArray(c[k]))c[k]=[];
   });
+  if(!c.userAdmin||typeof c.userAdmin!=="object"||Array.isArray(c.userAdmin))c.userAdmin={};
   if(!c.about||typeof c.about!=="object")c.about=JSON.parse(JSON.stringify(SEED.about));
   if(typeof c.about.title!=="string")c.about.title=SEED.about.title;
   if(typeof c.about.body!=="string")c.about.body=SEED.about.body;
@@ -102,7 +103,6 @@ function normalizeContent(c){
      A real admin-written About text does not carry both markers. */
   if(c.about.body.indexOf("እዚህ ይጻፋሉ")>-1&&c.about.body.indexOf("በማንኛውም ጊዜ መቀየር ይችላል")>-1)c.about.body="";
   if(!c.about.body.trim())c.about.body="";
-  if(typeof c.driveClientId!=="string"||!c.driveClientId.trim())c.driveClientId=DRIVE_DEFAULT_CLIENT_ID;
   c.news=c.news.filter(function(n){return n&&typeof n==="object"});
   c.announcements=c.announcements.filter(function(a){return a&&typeof a==="object"});
   c.files=c.files.filter(function(f){return f&&typeof f==="object"});
@@ -201,7 +201,9 @@ function loadContent(silent){
         var seen={};(state.content[k]||[]).forEach(function(x){if(x&&x.id!=null)seen[String(x.id)]=1});
         return (found[k]||[]).some(function(x){return x&&x.id!=null&&!seen[String(x.id)]});
       });
-      if((foundAt>localAt||hasUnseen)&&!adminPanelOpen){
+      var modChanged=foundAt>=localAt&&
+        JSON.stringify(found.userAdmin||{})!==JSON.stringify(state.content.userAdmin||{});
+      if((foundAt>localAt||hasUnseen||modChanged)&&!adminPanelOpen){
         var next=normalizeContent(found);
         changed=JSON.stringify(next)!==JSON.stringify(state.content);
         state.content=next;lsSet("fasil-content-cache",state.content);
@@ -210,9 +212,26 @@ function loadContent(silent){
     state.sync=readable?"on":"err";renderSync();
     /* Live for members: when a poll actually brings new content
        (e.g. a file the admin just published) re-render at once,
-       even on a silent poll — unless a full-screen page is open. */
-    if(changed&&typeof fullPageOpen!=="undefined"&&fullPageOpen)state.contentDirty=true;
-    if(!silent||(changed&&!(typeof fullPageOpen!=="undefined"&&fullPageOpen))) render();
+       even on a silent poll — but never as a page reload and never
+       over what the member is doing. If a full-screen page is open,
+       they are typing/searching, or audio/video is playing, the new
+       content is held (contentDirty) and shown on the next 10-second
+       poll once they are free, or when the full-screen page closes.
+       An unchanged poll renders nothing, so there is no flicker. */
+    var fullOpen=typeof fullPageOpen!=="undefined"&&fullPageOpen;
+    var ae=document.activeElement;
+    var busy=fullOpen||
+      (ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))||
+      Array.prototype.some.call(document.querySelectorAll("audio,video"),
+        function(m){return !m.paused&&!m.ended});
+    if(changed&&busy)state.contentDirty=true;
+    if(enforceUserBlock())return false;
+    if(!silent||((changed||state.contentDirty)&&!busy)){
+      state.contentDirty=false;
+      var scrollY=window.scrollY||0;
+      render();
+      if(silent&&scrollY)window.scrollTo(0,scrollY);
+    }
     checkAnnouncement();
     return readable;
   });
@@ -278,8 +297,10 @@ function saveContent(){
 }
 function registerUser(name,retried){
   if(!state.session||state.admin||!state.session.idToken) return Promise.resolve(false);
+  if(userBlockRec(state.session.uid)) return Promise.resolve(false);
   var prev=lsGet("fasil-registry")||{};
-  var rec={uid:state.session.uid,name:name||state.session.name||prev.name||"",email:state.session.email,
+  var edited=userAdminRec(state.session.uid);
+  var rec={uid:state.session.uid,name:(edited&&edited.name)||name||state.session.name||prev.name||"",email:state.session.email,
     createdAt:prev.createdAt||Date.now(),lastSeen:Date.now(),seenAnn:prev.seenAnn||""};
   lsSet("fasil-registry",rec);
   /* Secondary bookkeeping only: a failure here must never block entry.
@@ -363,162 +384,215 @@ function deleteFileChunks(f){
   })(i);
   return chain;
 }
-/* ---------- Google Drive upload (the main way files are added) ----------
-   The admin picks a file on phone/computer; it uploads straight to
-   the admin's Google Drive, is shared "anyone with the link can
-   view", and only its Drive link + name/size are saved in the
-   Firebase content doc — so it syncs to every member, who opens it
-   full-screen through Drive's preview. The one-time Google
-   setup is DONE: the OAuth Client ID below is embedded as the
-   default, so the admin never pastes anything. It was created
-   for origin https://bereket-gif.github.io; the admin signs
-   in with the folder owner's Google account when uploading.
-   The Client ID is a public
-   identifier, not a secret. Every upload lands in the ጉባኤ's
-   Drive folder below. Saving into a folder the app did not create
-   needs the full Drive scope (drive.file cannot write into a
-   pre-existing folder), so only the admin ever signs in, with the
-   Google account that owns that folder. */
+/* ---------- admin file upload (no sign-in prompt, ever) ----------
+   The admin picks a file on phone/computer and it uploads through
+   the upload proxy below, which stores it in the ጉባኤ's folder and
+   returns its link. Only the link + name/size are saved in the
+   content doc, so it syncs to every member. There is no account
+   prompt on any device and no fallback prompt: if the upload
+   fails, the admin just sees "try again".
+   The request is a CORS simple request on purpose: POST with
+   Content-Type text/plain and a JSON body, no custom headers, so
+   the browser sends it directly with no preflight. */
+var DRIVE_UPLOAD_PROXY_URL="https://script.google.com/macros/s/AKfycbyPXFMdGdkv8XvMsgS97-qRRmEhdWld2fJnlcv-jSa5NIo1Ziham5aI38em3lawY6-Y/exec";
 var DRIVE_MAX_BYTES=100*1024*1024;
 var DRIVE_FOLDER_ID="1TAn977rQFmGojAAmF5O9yz9M3wEe7n8L";
-var DRIVE_DEFAULT_CLIENT_ID="948251269853-jrqts3snveu6hegbrccmcmi5fpvnp1mv.apps.googleusercontent.com";
-/* Embedded default wins unless a different ID was saved in the
-   content doc; either way the admin never has to paste one. */
-function driveClientId(){
-  var stored=(state.content&&state.content.driveClientId||"").trim();
-  return stored||DRIVE_DEFAULT_CLIENT_ID;
+/* Any file type may be uploaded. Some phones report an empty or
+   generic type for PDF/MP3/MP4 and friends, which would store the
+   file as octet-stream and break preview/playback — so the real
+   type is recovered from the file name whenever needed. */
+var MIME_BY_EXT={
+  pdf:"application/pdf",
+  mp3:"audio/mpeg",m4a:"audio/mp4",wav:"audio/wav",ogg:"audio/ogg",
+  oga:"audio/ogg",opus:"audio/opus",aac:"audio/aac",flac:"audio/flac",
+  amr:"audio/amr",wma:"audio/x-ms-wma",aiff:"audio/aiff",mid:"audio/midi",
+  midi:"audio/midi",
+  mp4:"video/mp4",webm:"video/webm",mov:"video/quicktime",m4v:"video/mp4",
+  mkv:"video/x-matroska",avi:"video/x-msvideo","3gp":"video/3gpp",
+  mpg:"video/mpeg",mpeg:"video/mpeg",wmv:"video/x-ms-wmv",flv:"video/x-flv",
+  png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",gif:"image/gif",
+  webp:"image/webp",bmp:"image/bmp",svg:"image/svg+xml",avif:"image/avif",
+  heic:"image/heic",heif:"image/heif",tif:"image/tiff",tiff:"image/tiff",
+  ico:"image/x-icon",
+  txt:"text/plain",md:"text/markdown",csv:"text/csv",log:"text/plain",
+  json:"application/json",xml:"application/xml",html:"text/html",htm:"text/html",
+  doc:"application/msword",
+  docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xls:"application/vnd.ms-excel",
+  xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ppt:"application/vnd.ms-powerpoint",
+  pptx:"application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  odt:"application/vnd.oasis.opendocument.text",
+  ods:"application/vnd.oasis.opendocument.spreadsheet",
+  odp:"application/vnd.oasis.opendocument.presentation",
+  rtf:"application/rtf",epub:"application/epub+zip",
+  zip:"application/zip",rar:"application/vnd.rar","7z":"application/x-7z-compressed",
+  tar:"application/x-tar",gz:"application/gzip",bz2:"application/x-bzip2",
+  xz:"application/x-xz",apk:"application/vnd.android.package-archive",
+  exe:"application/octet-stream",dmg:"application/octet-stream",
+  iso:"application/octet-stream",bin:"application/octet-stream"
+};
+function mimeForFileName(name){
+  var m=String(name||"").match(/\.([a-z0-9]{1,10})$/i);
+  return m?(MIME_BY_EXT[m[1].toLowerCase()]||""):"";
 }
-var DRIVE_SCOPE="https://www.googleapis.com/auth/drive";
-var driveToken="",driveTokenExp=0,gisPromise=null;
-function loadGis(){
-  if(window.google&&google.accounts&&google.accounts.oauth2)return Promise.resolve();
-  if(gisPromise)return gisPromise;
-  gisPromise=new Promise(function(resolve,reject){
-    var s=document.createElement("script");
-    s.src="https://accounts.google.com/gsi/client";
-    s.async=true;
-    s.onload=function(){resolve()};
-    s.onerror=function(){gisPromise=null;reject(new Error("gis-load"))};
-    document.head.appendChild(s);
+function bestFileMime(file){
+  var t=String((file&&file.type)||"").toLowerCase();
+  if(t&&t!=="application/octet-stream")return t;
+  return mimeForFileName(file&&file.name)||t||"application/octet-stream";
+}
+function fileToBase64(file){
+  return new Promise(function(resolve,reject){
+    var r=new FileReader();
+    r.onload=function(){
+      var s=String(r.result||"");
+      var i=s.indexOf(",");
+      resolve(i>-1?s.slice(i+1):s);
+    };
+    r.onerror=function(){reject(new Error("read-file"))};
+    r.readAsDataURL(file);
   });
-  return gisPromise;
 }
-function driveAccessToken(clientId){
-  if(driveToken&&driveTokenExp-Date.now()>60000)return Promise.resolve(driveToken);
-  return loadGis().then(function(){
+/* POSTs {name,mimeType,base64} as text/plain JSON to the proxy and
+   resolves {id,shared,webViewLink,webContentLink}. onProgress
+   receives (bytesSent,totalBytes) in file bytes. */
+function proxyUploadFile(file,onProgress){
+  if(onProgress)onProgress(0,file.size);
+  return fileToBase64(file).then(function(base64){
     return new Promise(function(resolve,reject){
-      var settled=false;
-      var client=google.accounts.oauth2.initTokenClient({
-        client_id:clientId,scope:DRIVE_SCOPE,
-        callback:function(resp){
-          if(settled)return;settled=true;
-          if(resp&&resp.access_token){
-            driveToken=resp.access_token;
-            driveTokenExp=Date.now()+(parseInt(resp.expires_in||"3600",10)*1000);
-            resolve(driveToken);
-          }else reject(new Error((resp&&resp.error)||"oauth"));
-        },
-        error_callback:function(err){
-          if(settled)return;settled=true;
-          reject(new Error((err&&err.type)||"oauth-closed"));
-        }
-      });
-      client.requestAccessToken({prompt:""});
+      var x=new XMLHttpRequest();
+      x.open("POST",DRIVE_UPLOAD_PROXY_URL,true);
+      x.setRequestHeader("Content-Type","text/plain;charset=utf-8");
+      if(x.upload)x.upload.onprogress=function(e){
+        if(e.lengthComputable&&e.total>0&&onProgress)
+          onProgress(Math.min(file.size,Math.round(e.loaded/e.total*file.size)),file.size);
+      };
+      x.onload=function(){
+        var d=null;try{d=JSON.parse(x.responseText)}catch(e){}
+        var id=d&&(d.id||d.fileId||d.driveId||(d.file&&d.file.id));
+        if(x.status>=200&&x.status<300&&d&&id&&d.ok!==false&&d.success!==false&&!d.error)
+          resolve({id:id,shared:d.shared!==false,
+            webViewLink:d.webViewLink||d.url||d.link||("https://drive.google.com/file/d/"+id+"/view"),
+            webContentLink:d.webContentLink||d.downloadUrl||""});
+        else reject(new Error("upload-proxy "+x.status));
+      };
+      x.onerror=function(){reject(new Error("upload-proxy-network"))};
+      x.ontimeout=function(){reject(new Error("upload-proxy-timeout"))};
+      x.timeout=600000;
+      x.send(JSON.stringify({name:file.name,
+        mimeType:bestFileMime(file),base64:base64}));
     });
   });
 }
-function driveFetch(token,url,opts){
-  opts=opts||{};
-  opts.headers=Object.assign({authorization:"Bearer "+token},opts.headers||{});
-  return fetch(url,opts);
-}
-/* One resumable-upload chunk via XHR, so upload progress is real. */
-function drivePutChunk(sessionUrl,file,start,end,onBytes){
-  return new Promise(function(resolve,reject){
-    var x=new XMLHttpRequest();
-    x.open("PUT",sessionUrl,true);
-    x.setRequestHeader("Content-Range","bytes "+start+"-"+(end-1)+"/"+file.size);
-    if(x.upload)x.upload.onprogress=function(e){
-      if(e.lengthComputable&&onBytes)onBytes(start+e.loaded);
-    };
-    x.onload=function(){
-      if(x.status===308){resolve({done:false});return}
-      if(x.status>=200&&x.status<300){
-        var d=null;try{d=JSON.parse(x.responseText)}catch(e){}
-        resolve({done:true,file:d});return;
-      }
-      reject(new Error("drive-upload "+x.status));
-    };
-    x.onerror=function(){reject(new Error("drive-network"))};
-    x.ontimeout=function(){reject(new Error("drive-timeout"))};
-    x.timeout=180000;
-    x.send(file.slice(start,end));
-  });
-}
-/* Uploads the file to Drive in 8 MiB resumable chunks, shares it
-   anyone-with-link view-only, and returns its links. onProgress
-   receives (bytesSent,totalBytes). */
-function driveUploadFile(file,clientId,onProgress){
-  var token="";
-  return driveAccessToken(clientId).then(function(t){
-    token=t;
-    return driveFetch(token,
-      "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,webViewLink,webContentLink",
-      {method:"POST",
-       headers:{"content-type":"application/json",
-         "x-upload-content-type":file.type||"application/octet-stream",
-         "x-upload-content-length":String(file.size)},
-       body:JSON.stringify({name:file.name,mimeType:file.type||"application/octet-stream",
-         parents:[DRIVE_FOLDER_ID]})});
-  }).then(function(r){
-    if(!r.ok)throw new Error("drive-session "+r.status);
-    var session=r.headers.get("location")||r.headers.get("Location");
-    if(!session)throw new Error("drive-session-nolocation");
-    var CHUNK=8*1024*1024,start=0;
-    function step(){
-      var end=Math.min(start+CHUNK,file.size);
-      return drivePutChunk(session,file,start,end,function(sent){
-        if(onProgress)onProgress(Math.min(sent,file.size),file.size);
-      }).then(function(res){
-        if(onProgress)onProgress(end,file.size);
-        if(res.done)return res.file;
-        start=end;
-        if(start>=file.size)throw new Error("drive-upload-incomplete");
-        return step();
-      });
-    }
-    if(file.size===0){
-      return drivePutChunk(session,file,0,0,null).then(function(res){return res.file});
-    }
-    return step();
-  }).then(function(created){
-    if(!created||!created.id)throw new Error("drive-nofile");
-    var id=created.id;
-    return driveFetch(token,"https://www.googleapis.com/drive/v3/files/"+encodeURIComponent(id)+"/permissions",
-      {method:"POST",headers:{"content-type":"application/json"},
-       body:JSON.stringify({role:"reader",type:"anyone"})})
-      .then(function(r){return r.ok})
-      .catch(function(){return false})
-      .then(function(shared){
-        return driveFetch(token,"https://www.googleapis.com/drive/v3/files/"+encodeURIComponent(id)+
-          "?fields=id,name,webViewLink,webContentLink,size,mimeType")
-          .then(function(r){return r.ok?r.json():created})
-          .catch(function(){return created})
-          .then(function(meta){
-            return {id:id,shared:shared,
-              webViewLink:meta.webViewLink||created.webViewLink||("https://drive.google.com/file/d/"+id+"/view"),
-              webContentLink:meta.webContentLink||created.webContentLink||""};
-          });
-      });
-  });
+function driveUploadFile(file,onProgress){
+  return proxyUploadFile(file,onProgress);
 }
 function loadUsers(){
   if(!state.session||!state.session.idToken)return Promise.reject(new Error("not signed in"));
   return fsFetch("fasilUsers?pageSize=300").then(function(r){
     if(!r.ok) throw new Error("fs "+r.status); return r.json();
   }).then(function(d){
-    state.users=(d.documents||[]).map(docData).filter(Boolean)
-      .sort(function(a,b){return (b.lastSeen||0)-(a.lastSeen||0)});
+    var byUid={};
+    (d.documents||[]).map(docData).filter(Boolean).forEach(function(u){
+      if(u.uid)byUid[String(u.uid)]=u;
+    });
+    Object.keys(state.content.userAdmin||{}).forEach(function(uid){
+      if(!byUid[uid])byUid[uid]={uid:uid,name:"",email:"",lastSeen:0};
+    });
+    state.users=Object.keys(byUid).map(function(uid){
+      return applyUserAdmin(byUid[uid]);
+    }).filter(function(u){
+      return String(u.email||"").toLowerCase()!=="admin@fasil-gbi-gubae.app";
+    }).sort(function(a,b){return (b.lastSeen||0)-(a.lastSeen||0)});
     return state.users;
+  });
+}
+
+/* ---------- admin user management (edit / delete / ban) ----------
+   Moderation state lives in the published Firebase content doc
+   (content.userAdmin, keyed by uid): the admin already writes that
+   doc and every member already reads/syncs it, so a ban, delete or
+   name edit reaches all devices through Firebase. The member's own
+   fasilUsers record is also updated/deleted best-effort. A banned
+   or deleted member is stopped at sign-in (before entering) and
+   signed out by the sync poll if banned while using the app. */
+function userAdminRec(uid){
+  var m=(state.content&&state.content.userAdmin)||{};
+  return (uid&&m[String(uid)])||null;
+}
+function userBlockRec(uid){
+  var r=userAdminRec(uid);
+  return (r&&(r.banned||r.deleted))?r:null;
+}
+function applyUserAdmin(u){
+  var r=userAdminRec(u.uid)||{};
+  var out=Object.assign({},u);
+  if(r.name)out.name=r.name;
+  out.banned=!!r.banned; out.deleted=!!r.deleted;
+  return out;
+}
+function blockedMessage(rec){
+  return rec&&rec.deleted
+    ? "ይህ መለያ ተሰርዟል። መግባት አይችሉም።"
+    : "ይህ መለያ ታግዷል። መግባት አይችሉም። ለዝርዝር አስተዳዳሪውን ያነጋግሩ።";
+}
+/* Sign a banned/deleted member out at once. Returns true if blocked. */
+function enforceUserBlock(){
+  if(state.admin||!state.session)return false;
+  var rec=userBlockRec(state.session.uid);
+  if(!rec)return false;
+  signOut(blockedMessage(rec));
+  return true;
+}
+/* Before entering after sign-in/sign-up: fetch the newest published
+   moderation state from Firebase (no rendering yet) and report
+   whether this account is banned/deleted. Unreachable Firebase
+   never invents a ban — the sync poll enforces it once back online. */
+function fetchUserBlock(){
+  if(state.admin||!state.session||!state.session.idToken)
+    return Promise.resolve(null);
+  var found=null,chain=Promise.resolve();
+  CONTENT_PATHS.forEach(function(path){
+    chain=chain.then(function(){
+      return fsFetch(path).then(function(r){
+        return r.ok?r.json():null;
+      }).then(function(doc){
+        var c=docData(doc);
+        if(c&&c.v&&(!found||(c.updatedAt||0)>=(found.updatedAt||0)))found=c;
+      }).catch(function(){});
+    });
+  });
+  return chain.then(function(){
+    if(found&&(found.updatedAt||0)>=(state.content.updatedAt||0)){
+      state.content.userAdmin=
+        (found.userAdmin&&typeof found.userAdmin==="object")?found.userAdmin:{};
+      lsSet("fasil-content-cache",state.content);
+    }
+    return userBlockRec(state.session.uid);
+  });
+}
+/* Admin action: patch one user's moderation record, publish it to
+   Firebase, and mirror it onto the user's registry record. Resolves
+   true only when the publish really reached members. */
+function saveUserAdmin(user,patch){
+  if(!state.admin||!user||!user.uid)return Promise.resolve(false);
+  var uid=String(user.uid);
+  if(!state.content.userAdmin||typeof state.content.userAdmin!=="object")
+    state.content.userAdmin={};
+  var rec=Object.assign({},state.content.userAdmin[uid]||{},
+    {name:patch.name||user.name||""},patch,{updatedAt:Date.now()});
+  state.content.userAdmin[uid]=rec;
+  var mirror;
+  if(rec.deleted){
+    mirror=fsFetch("fasilUsers/"+uid,{method:"DELETE"}).catch(function(){return null});
+  }else{
+    var reg={uid:uid,name:rec.name||user.name||"",email:user.email||"",
+      createdAt:user.createdAt||Date.now(),lastSeen:user.lastSeen||0,
+      seenAnn:user.seenAnn||"",banned:!!rec.banned};
+    mirror=fsFetch("fasilUsers/"+uid,{method:"PATCH",
+      body:JSON.stringify(packDoc(reg))}).catch(function(){return null});
+  }
+  return saveContent().then(function(){
+    return mirror.then(function(){return !!state.published});
   });
 }

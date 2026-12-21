@@ -7,7 +7,6 @@
 var fullPageOpen=false, fullPagePushed=false, fullBlobUrls=[];
 function openFullPage(html,opts){
   opts=opts||{};
-  stopPlayer();
   var title=opts.title||"";
   $("#modal-root").innerHTML=
     '<div class="full-page" role="dialog" aria-modal="true" aria-label="'+esc(title||"ዝርዝር")+'">'+
@@ -30,7 +29,6 @@ function openFullPage(html,opts){
 function closeFullPage(fromPop){
   if(!fullPageOpen)return;
   fullPageOpen=false;
-  stopPlayer();
   fullBlobUrls.forEach(function(u){try{URL.revokeObjectURL(u)}catch(e){}});
   fullBlobUrls=[];
   $("#modal-root").innerHTML="";
