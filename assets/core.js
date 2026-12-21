@@ -1,0 +1,30 @@
+/* ============ ፋሲል ግቢ ጉባኤ ============ */
+var $=function(s,r){return (r||document).querySelector(s)};
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,8)}
+function fmtDate(ts){try{return new Date(ts).toLocaleDateString("am-ET",{year:"numeric",month:"long",day:"numeric"})}catch(e){return new Date(ts).toLocaleDateString()}}
+function toast(msg){var t=document.createElement("div");t.className="toast";t.textContent=msg;$("#toast-root").appendChild(t);setTimeout(function(){t.remove()},3400)}
+function lsGet(k){try{var v=localStorage.getItem(k);return v?JSON.parse(v):null}catch(e){return null}}
+function lsSet(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+function lsDel(k){try{localStorage.removeItem(k)}catch(e){}}
+
+var SEED={
+  v:1,
+  news:[{id:"welcome",title:"እንኳን ወደ ፋሲል ግቢ ጉባኤ በደህና መጡ",body:"እንኳን ደህና መጡ! ይህ የፋሲል ግቢ ጉባኤ መተግበሪያ ነው።\n\nእዚህ ዜናዎችን፣ ማስታወቂያዎችን፣ ፋይሎችን እና የመዝሙር ግጥሞችን ያገኛሉ።\n\n(ይህ የመጀመሪያ ጽሑፍ ነው — አስተዳዳሪው ከአስተዳዳሪ ገጽ መቀየር ወይም መሰረዝ ይችላል።)",image:"",date:Date.now()}],
+  announcements:[],
+  files:[],
+  lyricsExtra:[],
+  about:{title:"ስለ ፋሲል ግቢ ጉባኤ",body:"ፋሲል ግቢ ጉባኤ የኢትዮጵያ ኦርቶዶክስ ተዋሕዶ ቤተ ክርስቲያን የግቢ ጉባኤ ነው።\n\nስለ ጉባኤው ታሪክ፣ ዓላማ፣ የፕሮግራም ቀናት እና ሌሎች መረጃዎች እዚህ ይጻፋሉ።\n\n(አስተዳዳሪው ይህን ጽሑፍ ከአስተዳዳሪ ገጽ በማንኛውም ጊዜ መቀየር ይችላል።)"},
+  updatedAt:0
+};
+var state={
+  session:lsGet("fasil-session"),       /* {idToken,refreshToken,uid,email,name,expiresAt} */
+  admin:!!lsGet("fasil-admin"),
+  content:lsGet("fasil-content-cache")||JSON.parse(JSON.stringify(SEED)),
+  view:"home", authTab:"signin", sync:"off", users:null
+};
+if(!state.session) state.admin=false;
+/* Drop any pre-Firebase-only local session/account left on this
+   device by an older build: access is Firebase Auth only now. */
+if(state.session&&!state.session.idToken){state.session=null;state.admin=false;lsDel("fasil-session");lsDel("fasil-admin")}
+lsDel("fasil-local-users");lsDel("fasil-local-dirty");
