@@ -15,8 +15,7 @@ function viewAdmin(){
     '<button class="admin-tile" data-admin="lyrics"><span class="ic">🎵</span><b>መዝሙር ጨምር</b><span>'+(c.lyricsExtra||[]).length+' የተጨመሩ</span></button>'+
     '<button class="admin-tile green" data-admin="users"><span class="ic">👥</span><b>ተጠቃሚዎች</b><span>የተመዘገቡ አባላት</span></button>'+
     '<button class="admin-tile gold" data-admin="about"><span class="ic">⛪</span><b>ስለ እኛ አርትዕ</b><span>የጉባኤ መረጃ</span></button>'+
-  '</div>'+
-  '<div id="admin-panel"></div>';
+  '</div>';
 }
 function bindAdmin(){
   var cr=$("#copy-rule");
@@ -30,10 +29,16 @@ function bindAdmin(){
 }
 function afterSave(msg){
   saveContent().then(function(ok){if(ok)toast(msg)});
+  closeFullPage();
   render();
 }
+/* Every admin tile opens its panel as a full-screen page. */
 function adminPanel(kind){
-  var c=state.content,p=$("#admin-panel");if(!p)return;
+  var c=state.content;
+  var titles={news:"📣 ማስታወቂያ ጨምር / አርትዕ",ann:"📣 ማስታወቂያ ላክ",files:"📁 ፋይል ጨምር",
+    lyrics:"🎵 መዝሙር ጨምር",users:"👥 ተጠቃሚዎች",about:"⛪ ስለ እኛ አርትዕ"};
+  openFullPage('<div id="admin-panel"></div>',{title:titles[kind]||"አስተዳዳሪ"});
+  var p=$("#admin-panel");if(!p)return;
   if(kind==="news"){
     p.innerHTML='<div class="card"><h3>📣 አዲስ ማስታወቂያ</h3>'+
       '<div class="field"><label>ርዕስ</label><input id="f-title" placeholder="የማስታወቂያ ርዕስ"></div>'+
@@ -62,7 +67,7 @@ function adminPanel(kind){
         n.title=$("#f-title").value.trim();n.body=$("#f-body").value.trim();n.image=$("#f-image").value.trim();
         afterSave("ማስታወቂያው ተቀይሯል ✓");
       };
-      window.scrollTo(0,0);
+      var sc=$("#full-scroll");if(sc)sc.scrollTop=0;
     }});
   }
   else if(kind==="ann"){
@@ -99,6 +104,7 @@ function adminPanel(kind){
       '<button class="btn gold block" id="f-save" style="margin-top:14px">ፋይሉን ጨምር ✓</button></div>'+
       (c.files||[]).map(function(f){
         return '<div class="row-item"><div class="grow"><b>'+esc(f.title)+'</b><div class="mut small">'+fmtDate(f.date)+'</div></div>'+
+        '<button class="btn green sm" data-open-file="'+esc(f.id)+'">ክፈት ›</button>'+
         '<button class="btn danger sm" data-del-file="'+esc(f.id)+'">ሰርዝ</button></div>';
       }).join("");
     $("#f-save").onclick=function(){
@@ -118,6 +124,9 @@ function adminPanel(kind){
         afterSave("ፋይሉ ተጨምሯል ✓");
       }else toast("ሊንክ ይጻፉ ወይም ፋይል ይምረጡ።");
     };
+    p.querySelectorAll("[data-open-file]").forEach(function(b){b.onclick=function(){
+      openFile(b.dataset.openFile);
+    }});
     p.querySelectorAll("[data-del-file]").forEach(function(b){b.onclick=function(){
       c.files=c.files.filter(function(f){return f.id!==b.dataset.delFile});afterSave("ፋይሉ ተሰርዟል።");
     }});
@@ -158,6 +167,7 @@ function adminPanel(kind){
   else if(kind==="users"){
     p.innerHTML='<div class="card empty">👥 በመጫን ላይ…</div>';
     loadUsers().then(function(users){
+      if(!document.contains(p))return;
       p.innerHTML='<div class="sec-head"><h2>👥 ተጠቃሚዎች ('+users.length+')</h2></div>'+
         (users.length?users.map(function(u){
           return '<div class="row-item"><div class="avatar" style="width:46px;height:46px;flex-basis:46px;font-size:1.1rem">'+
@@ -165,7 +175,6 @@ function adminPanel(kind){
             '<div class="grow"><b>'+esc(u.name||"—")+'</b><div class="mut small" style="word-break:break-all">'+esc(u.email||"")+'</div>'+
             '<div class="mut small">የመጨረሻ መግባት: '+(u.lastSeen?fmtDate(u.lastSeen):"—")+'</div></div></div>';
         }).join(""):'<div class="card empty">እስካሁን የተመዘገበ አባል የለም።</div>');
-    }).catch(function(){p.innerHTML='<div class="card empty">👥 የተጠቃሚ ዝርዝር ገና አይታይም።<br>ከላይ ያለውን Firebase rule ሲጨምሩ እዚህ ይታያል።</div>'});
+    }).catch(function(){if(document.contains(p))p.innerHTML='<div class="card empty">👥 የተጠቃሚ ዝርዝር ገና አይታይም።<br>ከላይ ያለውን Firebase rule ሲጨምሩ እዚህ ይታያል።</div>'});
   }
-  p.scrollIntoView({behavior:"smooth",block:"start"});
 }

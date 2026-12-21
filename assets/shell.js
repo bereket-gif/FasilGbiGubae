@@ -13,7 +13,7 @@ function render(){
   else body=viewMore();
   $("#root").innerHTML=
   '<header class="topbar"><div class="topbar-in">'+
-    '<div class="cross">'+CROSS+'</div>'+
+    '<img class="brand-logo" src="'+LOGO_SRC+'" alt="" width="512" height="512">'+
     '<div><h1>ፋሲል ግቢ ጉባኤ</h1><div class="sub">እግዚአብሔር ይመስገን</div></div>'+
     '<div class="top-actions"><span class="sync-dot" id="sync-dot"></span>'+
     '<button class="icon-btn" id="refresh-btn" aria-label="አድስ">↻</button></div>'+
@@ -36,8 +36,10 @@ function bindView(){
   document.querySelectorAll("[data-go]").forEach(function(b){b.onclick=function(){go(b.dataset.go)}});
   document.querySelectorAll("[data-news]").forEach(function(b){b.onclick=function(){openNews(b.dataset.news)}});
   var ann=$("[data-ann]"); if(ann) ann.onclick=function(){var a=latestAnn();if(a)showAnnouncement(a)};
+  document.querySelectorAll("[data-ann-detail]").forEach(function(b){b.onclick=function(){openAnnouncementDetail(b.dataset.annDetail)}});
   var so=$("#signout-btn"); if(so) so.onclick=signOut;
   document.querySelectorAll("[data-lyric]").forEach(function(b){b.onclick=function(){openLyric(b.dataset.lyric)}});
+  bindFiles();
   if(state.view==="lyrics") bindLyrics();
   if(state.view==="admin") bindAdmin();
 }

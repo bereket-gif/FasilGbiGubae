@@ -1,8 +1,8 @@
 /* ---------- about / more ---------- */
 function viewAbout(){
   var a=state.content.about;
-  return '<section class="hero"><img src="assets/hero.jpg" alt="ቤተ ክርስቲያን">'+
-    '<div class="hero-cap"><h2>'+esc(a.title)+'</h2></div></section>'+
+  return '<section class="hero about-hero"><img src="assets/hero.jpg" alt="ቤተ ክርስቲያን">'+
+    '<div class="hero-cap"><h2>'+esc(a.title)+'</h2></div></section>'+logoSticker()+
     (a.body&&a.body.trim()?'<div class="card"><div class="body-text" style="margin-top:0">'+esc(a.body)+'</div></div>':'')+
     telegramAboutCard();
 }

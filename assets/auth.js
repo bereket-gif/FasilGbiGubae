@@ -21,7 +21,8 @@ function renderAuth(msg,okMsg){
   $("#root").innerHTML=
   '<div class="pattern"></div><div class="auth-wrap">'+
     '<div class="auth-hero"><img src="assets/hero.jpg" alt="የኢትዮጵያ ኦርቶዶክስ ቤተ ክርስቲያን">'+
-    '<div class="cap"><h1>ፋሲል ግቢ ጉባኤ</h1><p>እግዚአብሔር ይመስገን · እንኳን ደህና መጡ</p></div></div>'+
+    '<div class="cap"><img class="auth-logo" src="'+LOGO_SRC+'" alt="የፋሲል ግቢ ጉባኤ አርማ" width="512" height="512">'+
+    '<h1>ፋሲል ግቢ ጉባኤ</h1><p>እግዚአብሔር ይመስገን · እንኳን ደህና መጡ</p></div></div>'+
     '<div class="tabs">'+
       '<button class="tab'+(tab==="signin"?" active":"")+'" data-tab="signin">ግባ</button>'+
       '<button class="tab'+(tab==="signup"?" active":"")+'" data-tab="signup">ተመዝገብ</button>'+

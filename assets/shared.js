@@ -1,5 +1,11 @@
 /* ---------- shared bits ---------- */
-var CROSS='<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 2v20M6 7h12M8 12h8M9.5 17h5"/><circle cx="12" cy="7" r="2.4"/></svg>';
+/* Official ፋሲል ግቢ ጉባኤ logo (the round emblem Bereket sent):
+   header + sign-in brand mark, and a big sticker in About. */
+var LOGO_SRC="assets/logo.webp?v=16";
+function logoSticker(){
+  return '<div class="sticker-wrap"><img class="logo-sticker" src="'+LOGO_SRC+
+    '" alt="የፋሲል ግቢ ጉባኤ አርማ" width="512" height="512"></div>';
+}
 function renderSync(){
   var d=$("#sync-dot"); if(!d) return;
   d.className="sync-dot"+(state.sync==="on"?" on":state.sync==="err"?" err":"");

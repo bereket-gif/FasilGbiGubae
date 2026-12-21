@@ -37,8 +37,9 @@ function viewNews(){
   h+=news.map(newsCard).join("");
   if(anns.length){
     h+=anns.map(function(a){
-      return '<div class="card"><span class="chip">'+fmtDate(a.date)+'</span><h3 style="margin-top:8px">'+esc(a.title)+'</h3>'+
-        '<div class="body-text">'+esc(a.body)+'</div></div>';
+      return '<button class="ann-card" data-ann-detail="'+esc(a.id)+'"><span class="chip">'+fmtDate(a.date)+'</span><h3 style="margin-top:8px">'+esc(a.title)+'</h3>'+
+        '<div class="body-text">'+esc(newsExcerpt(a.body,220))+'</div>'+
+        '<span class="ann-open">ሙሉውን አንብብ ›</span></button>';
     }).join("");
   }
   return h;
