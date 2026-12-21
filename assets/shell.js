@@ -40,6 +40,7 @@ function bindView(){
   var so=$("#signout-btn"); if(so) so.onclick=signOut;
   document.querySelectorAll("[data-lyric]").forEach(function(b){b.onclick=function(){openLyric(b.dataset.lyric)}});
   bindFiles();
+  hydrateAttImages(document);
   if(state.view==="lyrics") bindLyrics();
   if(state.view==="admin") bindAdmin();
 }

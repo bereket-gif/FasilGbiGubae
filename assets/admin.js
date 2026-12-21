@@ -32,6 +32,201 @@ function afterSave(msg){
   closeFullPage();
   render();
 }
+
+/* ---- optional file attachment for a ማስታወቂያ ----
+   No link is ever asked for: title + detail post on their own.
+   If the admin picks a file it uploads to the ጉባኤ's Google Drive
+   folder (when Drive is set up), otherwise it is saved in a
+   Firebase doc (up to 10 MB) — either way it syncs to members and
+   shows first in the announcement, image first when it is an image. */
+
+/* ---- ማስታወቂያ expiry: default 2 days, or 1/3/7 days, or a picked
+   date. After the expiry the announcement hides itself from members
+   (home, list, full-screen pop-up); it stays in the admin history
+   with its expiry date so it can be edited/revived or deleted. */
+function expiryFieldHtml(){
+  return '<div class="field"><label>የሚያልቅበት ጊዜ (Expiry)</label><select id="f-exp">'+
+    '<option value="2" selected>ከ2 ቀን በኋላ (default)</option>'+
+    '<option value="1">ከ1 ቀን በኋላ</option>'+
+    '<option value="3">ከ3 ቀን በኋላ</option>'+
+    '<option value="7">ከ7 ቀን በኋላ</option>'+
+    '<option value="pick">ቀን ምረጥ…</option>'+
+    '<option value="0">አያልቅም</option></select></div>'+
+    '<div class="field hidden" id="f-exp-date-wrap"><label>የሚያልቅበት ቀን</label>'+
+    '<input id="f-exp-date" type="date"></div>';
+}
+function dateInputValue(ts){
+  var d=new Date(ts);
+  function pad(n){return (n<10?"0":"")+n}
+  return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+}
+function bindExpiry(){
+  var sel=$("#f-exp"),wrap=$("#f-exp-date-wrap"),inp=$("#f-exp-date");
+  if(!sel||!wrap||!inp)return;
+  if(!inp.value)inp.value=dateInputValue(Date.now()+2*86400000);
+  inp.min=dateInputValue(Date.now());
+  sel.onchange=function(){wrap.classList.toggle("hidden",sel.value!=="pick")};
+}
+/* Returns expiry timestamp, 0 = never, or null = picked date invalid. */
+function getExpiry(){
+  var sel=$("#f-exp");if(!sel)return Date.now()+2*86400000;
+  if(sel.value==="pick"){
+    var v=($("#f-exp-date")||{}).value||"";
+    var m=v.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if(!m)return null;
+    var d=new Date(+m[1],+m[2]-1,+m[3],23,59,59,999);
+    return isNaN(d.getTime())?null:d.getTime();
+  }
+  var days=parseInt(sel.value,10);
+  return days?Date.now()+days*86400000:0;
+}
+function setExpiry(expires){
+  var sel=$("#f-exp"),wrap=$("#f-exp-date-wrap"),inp=$("#f-exp-date");
+  if(!sel)return;
+  if(expires){
+    sel.value="pick";
+    if(inp)inp.value=dateInputValue(expires);
+    if(wrap)wrap.classList.remove("hidden");
+  }else{
+    sel.value="0";
+    if(wrap)wrap.classList.add("hidden");
+  }
+}
+function expiryText(entry){
+  if(!entry||!entry.expires)return "አያልቅም";
+  return (entry.expires>Date.now()?"እስከ ":"አልቋል · ")+fmtDate(entry.expires);
+}
+
+function attachFieldHtml(){
+  return '<div class="field"><label>ፋይል አያይዝ (ካለ ብቻ)</label>'+
+    '<p class="mut small" style="margin:0 0 8px">ፋይል ከሌለ ባዶ ተወው — ማስታወቂያው በርዕስና በዝርዝር ብቻ ይለጠፋል። '+
+    'ፋይል ካያያዝክ መጀመሪያ ፋይሉ ይታያል (ምስል ከሆነ ምስሉ ራሱ)፣ ከዚያ ዝርዝሩ ከታች ይመጣል።</p>'+
+    '<input id="f-attach" type="file">'+
+    '<div class="mut small" id="f-attach-info" style="margin-top:6px"></div>'+
+    '<div id="f-attach-preview"></div>'+
+    '<button type="button" class="btn ghost sm hidden" id="f-attach-remove" style="margin-top:8px">የተያያዘውን ፋይል አስወግድ</button></div>'+
+    '<div id="f-att-progress" class="hidden"><div class="up-progress"><i id="f-att-bar"></i></div>'+
+    '<p class="mut small" id="f-att-msg" style="margin:6px 0 0"></p></div>';
+}
+function attProgress(pct,msg){
+  var box=$("#f-att-progress");if(!box)return;
+  box.classList.remove("hidden");
+  var bar=$("#f-att-bar");if(bar)bar.style.width=Math.max(0,Math.min(100,pct))+"%";
+  var m=$("#f-att-msg");if(m)m.textContent=msg;
+}
+function newAttState(){return {existing:null,remove:false,pending:null,pendingKey:"",docId:null,busy:false}}
+function bindAttach(st){
+  var input=$("#f-attach"),info=$("#f-attach-info"),prev=$("#f-attach-preview"),rm=$("#f-attach-remove");
+  if(!input)return;
+  input.onchange=function(){
+    var file=input.files[0];
+    st.pending=null;st.pendingKey="";st.docId=null;st.remove=false;
+    if(!file){info.textContent="";prev.innerHTML="";return}
+    info.textContent="📎 "+file.name+" · "+fmtSize(file.size)+
+      (file.size>DRIVE_MAX_BYTES?" — ከ100 MB በላይ ነው፤ ትንሽ ፋይል ምረጥ።":"");
+    prev.innerHTML="";
+    if(/^image\//.test(file.type||"")){
+      var img=document.createElement("img");
+      img.className="attach-preview";img.alt=file.name;
+      img.src=URL.createObjectURL(file);
+      prev.appendChild(img);
+    }
+    rm.classList.remove("hidden");
+  };
+  rm.onclick=function(){
+    if(input.files[0]){input.value="";st.pending=null;st.pendingKey="";st.docId=null;
+      info.textContent=st.existing?"የነበረው ፋይል ይቀራል።":"";prev.innerHTML="";
+      if(!st.existing)rm.classList.add("hidden");return}
+    if(st.existing){st.remove=true;info.textContent="ፋይሉ ይወገዳል።";prev.innerHTML="";rm.classList.add("hidden")}
+  };
+}
+function setExistingAttach(st,entry){
+  st.existing=(entry&&entry.file&&typeof entry.file==="object")?entry.file:null;
+  st.remove=false;st.pending=null;st.pendingKey="";st.docId=null;
+  var input=$("#f-attach"),info=$("#f-attach-info"),prev=$("#f-attach-preview"),rm=$("#f-attach-remove");
+  if(input)input.value="";
+  if(!info)return;
+  if(st.existing){
+    info.textContent="📎 የተያያዘ ፋይል፦ "+(st.existing.fileName||st.existing.title||"ፋይል")+
+      (st.existing.size?" · "+fmtSize(st.existing.size):"")+" — ለመቀየር አዲስ ፋይል ምረጥ።";
+    var src=attImageSrc(st.existing);
+    prev.innerHTML=src?'<img class="attach-preview" src="'+esc(src)+'" alt="">':"";
+    rm.classList.remove("hidden");
+  }else{info.textContent="";prev.innerHTML="";rm.classList.add("hidden")}
+}
+function uploadAttachment(st,file,title){
+  var key=file.name+"|"+file.size+"|"+file.lastModified;
+  if(st.pending&&st.pendingKey===key)return Promise.resolve(st.pending);
+  var c=state.content,clientId=(c.driveClientId||"").trim();
+  function done(att){st.pending=att;st.pendingKey=key;return att}
+  function docFallback(){
+    if(file.size>FILE_MAX_BYTES)
+      return Promise.reject(new Error("too-big-no-drive"));
+    attProgress(0,"ፋይሉን ወደ Firebase doc በማስቀመጥ ላይ…");
+    return new Promise(function(resolve,reject){
+      var rd=new FileReader();
+      rd.onerror=function(){reject(new Error("read"))};
+      rd.onload=function(){
+        var b64=String(rd.result).split(",").slice(1).join(",");
+        var mime=file.type||(String(rd.result).match(/^data:([^;,]+)/)||[])[1]||"";
+        if(!st.docId)st.docId=uid();
+        uploadFileChunks(st.docId,b64,function(d,total){
+          var pct=total?Math.round(d/total*100):0;
+          attProgress(pct,"ፋይሉን በማስቀመጥ ላይ… "+pct+"%");
+        }).then(function(total){
+          resolve(done({id:st.docId,title:title,fileName:file.name,mime:mime,
+            size:file.size,stored:"doc",chunks:total,date:Date.now()}));
+        }).catch(reject);
+      };
+      rd.readAsDataURL(file);
+    });
+  }
+  if(file.size>DRIVE_MAX_BYTES)return Promise.reject(new Error("too-big"));
+  if(!clientId)return docFallback();
+  attProgress(0,"ፋይሉን ወደ Google Drive በመላክ ላይ… Google መግባት ከጠየቀ ግባ።");
+  return driveUploadFile(file,clientId,function(sent,total){
+    var pct=total?Math.round(sent/total*100):0;
+    attProgress(pct,"ወደ Google Drive በመላክ ላይ… "+fmtSize(sent)+" / "+fmtSize(total)+" ("+pct+"%)");
+  }).then(function(res){
+    return done({id:uid(),title:title,fileName:file.name,mime:file.type||"",
+      size:file.size,stored:"drive",driveId:res.id,driveFolderId:DRIVE_FOLDER_ID,
+      url:res.webViewLink,downloadUrl:res.webContentLink,date:Date.now()});
+  }).catch(function(err){
+    if(file.size<=FILE_MAX_BYTES){
+      attProgress(0,"Google Drive አልተሳካም — በFirebase doc እያስቀመጥኩ ነው…");
+      return docFallback();
+    }
+    throw err;
+  });
+}
+/* Posts the announcement: with no file it posts straight away;
+   with a file it uploads first, then posts. If the upload fails
+   nothing is posted and the form stays, so the admin can retry —
+   or remove the file and post the detail on its own. */
+function submitAnnouncement(st,btn,title,apply,msg){
+  if(st.busy)return;
+  var input=$("#f-attach"),file=input&&input.files[0];
+  if(!file){apply(st.remove?null:(st.existing||null));afterSave(msg);return}
+  st.busy=true;btn.disabled=true;
+  var oldText=btn.textContent;btn.textContent="ፋይሉ በመላክ ላይ…";
+  uploadAttachment(st,file,title).then(function(att){
+    attProgress(100,"ለአባላት በማድረስ ላይ (sync)…");
+    apply(att);afterSave(msg);
+  }).catch(function(err){
+    st.busy=false;btn.disabled=false;btn.textContent=oldText;
+    var code=String((err&&err.message)||err);
+    var m=code==="too-big"?"ፋይሉ ከ100 MB በላይ ነው። ትንሽ ፋይል ምረጥ፣ ወይም ፋይሉን አስወግደህ ማስታወቂያውን ብቻ ለጥፍ።"
+      :code==="too-big-no-drive"?"ይህ ፋይል ከ10 MB በላይ ነው። መጀመሪያ በ«ፋይል ጨምር» ውስጥ Google Drive ዝግጅቱን አድርግ፣ ወይም ትንሽ ፋይል ምረጥ፣ ወይም ፋይሉን አስወግደህ ማስታወቂያውን ብቻ ለጥፍ።"
+      :"ፋይሉን መላክ አልተሳካም። ኢንተርኔትህን ፈትሼ እንደገና ሞክር፣ ወይም ፋይሉን አስወግደህ ማስታወቂያውን ብቻ ለጥፍ።";
+    attProgress(0,"⚠️ "+m);
+    toast(m);
+  });
+}
+function deleteAttachment(entry){
+  var f=entry&&entry.file;
+  if(f&&isStoredFile(f))deleteFileChunks(f);
+}
+
 /* Every admin tile opens its panel as a full-screen page. */
 function adminPanel(kind){
   var c=state.content;
@@ -40,58 +235,83 @@ function adminPanel(kind){
   openFullPage('<div id="admin-panel"></div>',{title:titles[kind]||"አስተዳዳሪ"});
   var p=$("#admin-panel");if(!p)return;
   if(kind==="news"){
+    var attSt=newAttState(),editing=null;
     p.innerHTML='<div class="card"><h3>📣 አዲስ ማስታወቂያ</h3>'+
       '<div class="field"><label>ርዕስ</label><input id="f-title" placeholder="የማስታወቂያ ርዕስ"></div>'+
-      '<div class="field"><label>ጽሑፍ</label><textarea id="f-body" placeholder="የማስታወቂያውን ዝርዝር ይጻፉ…"></textarea></div>'+
-      '<div class="field"><label>የምስል ሊንክ (ካለ)</label><input id="f-image" placeholder="https://…"></div>'+
+      '<div class="field"><label>ዝርዝር ጽሑፍ</label><textarea id="f-body" placeholder="የማስታወቂያውን ዝርዝር ይጻፉ…"></textarea></div>'+
+      attachFieldHtml()+expiryFieldHtml()+
       '<button class="btn block" id="f-save" style="margin-top:14px">ማስታወቂያውን አትም ✓</button></div>'+
       (c.news||[]).map(function(n){
-        return '<div class="row-item"><div class="grow"><b>'+esc(n.title)+'</b><div class="mut small">'+fmtDate(n.date)+'</div></div>'+
+        var f=attFile(n);
+        return '<div class="row-item"><div class="grow"><b>'+esc(n.title)+'</b><div class="mut small">'+fmtDate(n.date)+
+        (f?' · 📎 '+esc(f.fileName||f.title||"ፋይል"):"")+'<br>⏳ '+expiryText(n)+'</div></div>'+
         '<button class="btn ghost sm" data-edit-news="'+esc(n.id)+'">አርትዕ</button>'+
         '<button class="btn danger sm" data-del-news="'+esc(n.id)+'">ሰርዝ</button></div>';
       }).join("");
+    bindAttach(attSt);bindExpiry();
     $("#f-save").onclick=function(){
       var t=$("#f-title").value.trim(),b=$("#f-body").value.trim();
-      if(!t||!b)return toast("ርዕስ እና ጽሑፍ ይጻፉ።");
-      c.news.unshift({id:uid(),title:t,body:b,image:$("#f-image").value.trim(),date:Date.now()});
-      afterSave("ማስታወቂያው ታትሟል ✓");
+      if(!t||!b)return toast("ርዕስ እና ዝርዝር ጽሑፍ ይጻፉ።");
+      var expires=getExpiry();
+      if(expires===null)return toast("የሚያልቅበትን ቀን በትክክል ምረጥ።");
+      submitAnnouncement(attSt,this,t,function(att){
+        if(editing){
+          var old=editing.file;
+          editing.title=t;editing.body=b;editing.expires=expires;delete editing.image;
+          if(att)editing.file=att;else delete editing.file;
+          if(old&&old!==att&&isStoredFile(old))deleteFileChunks(old);
+        }else{
+          var entry={id:uid(),title:t,body:b,date:Date.now(),expires:expires};
+          if(att)entry.file=att;
+          c.news.unshift(entry);
+        }
+      },editing?"ማስታወቂያው ተቀይሯል ✓":"ማስታወቂያው ታትሟል ✓");
     };
     p.querySelectorAll("[data-del-news]").forEach(function(b){b.onclick=function(){
-      c.news=c.news.filter(function(n){return n.id!==b.dataset.delNews});afterSave("ማስታወቂያው ተሰርዟል።");
+      var n=c.news.filter(function(x){return x.id===b.dataset.delNews})[0];
+      c.news=c.news.filter(function(x){return x.id!==b.dataset.delNews});
+      deleteAttachment(n);
+      afterSave("ማስታወቂያው ተሰርዟል።");
     }});
     p.querySelectorAll("[data-edit-news]").forEach(function(b){b.onclick=function(){
       var n=c.news.filter(function(x){return x.id===b.dataset.editNews})[0];if(!n)return;
-      $("#f-title").value=n.title;$("#f-body").value=n.body;$("#f-image").value=n.image||"";
+      editing=n;
+      $("#f-title").value=n.title;$("#f-body").value=n.body;
+      setExistingAttach(attSt,n);setExpiry(n.expires||0);
       $("#f-save").textContent="ለውጡን አስቀምጥ ✓";
-      $("#f-save").onclick=function(){
-        n.title=$("#f-title").value.trim();n.body=$("#f-body").value.trim();n.image=$("#f-image").value.trim();
-        afterSave("ማስታወቂያው ተቀይሯል ✓");
-      };
       var sc=$("#full-scroll");if(sc)sc.scrollTop=0;
     }});
   }
   else if(kind==="ann"){
+    var annAttSt=newAttState();
     p.innerHTML='<div class="card"><h3>📣 ማስታወቂያ ላክ</h3>'+
       '<p class="mut small">አዲሱ ማስታወቂያ ለሁሉም አባላት አንድ ጊዜ ሙሉ ገጽ ሆኖ ይታያል።</p>'+
       '<div class="field"><label>ርዕስ</label><input id="f-title" placeholder="የማስታወቂያ ርዕስ"></div>'+
-      '<div class="field"><label>ጽሑፍ</label><textarea id="f-body" placeholder="ማስታወቂያውን ይጻፉ…"></textarea></div>'+
-      '<div class="field"><label>የሚያልቅበት ጊዜ</label><select id="f-exp">'+
-      '<option value="2">ከ2 ቀን በኋላ</option><option value="1">ከ1 ቀን በኋላ</option>'+
-      '<option value="7">ከ7 ቀን በኋላ</option><option value="0">አያልቅም</option></select></div>'+
+      '<div class="field"><label>ዝርዝር ጽሑፍ</label><textarea id="f-body" placeholder="ማስታወቂያውን ይጻፉ…"></textarea></div>'+
+      attachFieldHtml()+expiryFieldHtml()+
       '<button class="btn green block" id="f-save" style="margin-top:14px">ለሁሉም ላክ 📣</button></div>'+
       (c.announcements||[]).map(function(a){
-        return '<div class="row-item"><div class="grow"><b>'+esc(a.title)+'</b><div class="mut small">'+fmtDate(a.date)+'</div></div>'+
+        var f=attFile(a);
+        return '<div class="row-item"><div class="grow"><b>'+esc(a.title)+'</b><div class="mut small">'+fmtDate(a.date)+
+        (f?' · 📎 '+esc(f.fileName||f.title||"ፋይል"):"")+'<br>⏳ '+expiryText(a)+'</div></div>'+
         '<button class="btn danger sm" data-del-ann="'+esc(a.id)+'">ሰርዝ</button></div>';
       }).join("");
+    bindAttach(annAttSt);bindExpiry();
     $("#f-save").onclick=function(){
-      var t=$("#f-title").value.trim(),b=$("#f-body").value.trim(),days=parseInt($("#f-exp").value,10);
-      if(!t||!b)return toast("ርዕስ እና ጽሑፍ ይጻፉ።");
-      c.announcements.unshift({id:uid(),title:t,body:b,date:Date.now(),
-        expires:days?Date.now()+days*86400000:0});
-      afterSave("ማስታወቂያው ተልኳል 📣");
+      var t=$("#f-title").value.trim(),b=$("#f-body").value.trim();
+      if(!t||!b)return toast("ርዕስ እና ዝርዝር ጽሑፍ ይጻፉ።");
+      var expires=getExpiry();
+      if(expires===null)return toast("የሚያልቅበትን ቀን በትክክል ምረጥ።");
+      submitAnnouncement(annAttSt,this,t,function(att){
+        var entry={id:uid(),title:t,body:b,date:Date.now(),expires:expires};
+        if(att)entry.file=att;
+        c.announcements.unshift(entry);
+      },"ማስታወቂያው ተልኳል 📣");
     };
     p.querySelectorAll("[data-del-ann]").forEach(function(b){b.onclick=function(){
-      c.announcements=c.announcements.filter(function(a){return a.id!==b.dataset.delAnn});
+      var a=c.announcements.filter(function(x){return x.id===b.dataset.delAnn})[0];
+      c.announcements=c.announcements.filter(function(x){return x.id!==b.dataset.delAnn});
+      deleteAttachment(a);
       afterSave("ማስታወቂያው ተሰርዟል።");
     }});
   }

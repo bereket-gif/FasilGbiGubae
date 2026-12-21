@@ -12,12 +12,12 @@ function viewHome(){
     '<button class="more" data-go="news">ሁሉንም ›</button></div>';
   if(anns.length){
     var ann=anns[0];
-    h+='<button class="ann-banner" data-ann-detail="'+esc(ann.id)+'"><span class="chip">📣 የቅርብ ማስታወቂያ · '+fmtDate(ann.date)+'</span>'+
+    h+='<button class="ann-banner" data-ann-detail="'+esc(ann.id)+'">'+attHtml(ann,false)+'<span class="chip">📣 የቅርብ ማስታወቂያ · '+fmtDate(ann.date)+'</span>'+
       '<h3 style="margin-top:8px">'+esc(ann.title)+'</h3>'+
       '<div class="body-text" style="margin-top:6px">'+esc(newsExcerpt(ann.body,220))+'</div>'+
       '<span class="ann-open">ሙሉውን አንብብ ›</span></button>';
     h+=anns.slice(1,3).map(function(a){
-      return '<button class="ann-card" data-ann-detail="'+esc(a.id)+'"><span class="chip">'+fmtDate(a.date)+'</span>'+
+      return '<button class="ann-card" data-ann-detail="'+esc(a.id)+'">'+attHtml(a,false)+'<span class="chip">'+fmtDate(a.date)+'</span>'+
         '<h3 style="margin-top:8px">'+esc(a.title)+'</h3>'+
         '<div class="body-text">'+esc(newsExcerpt(a.body,220))+'</div>'+
         '<span class="ann-open">ሙሉውን አንብብ ›</span></button>';

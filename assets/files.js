@@ -149,6 +149,10 @@ function fileBody(f,src,downloadHref,textContent){
 }
 function openFile(id){
   var f=(state.content.files||[]).filter(function(x){return String(x.id)===String(id)})[0];
+  if(f)openFileObject(f);
+}
+/* Same full-screen viewer for a file attached to a ማስታወቂያ. */
+function openFileObject(f){
   if(!f)return;
   /* Fallback storage: bytes in Firestore chunk docs — download and
      reassemble, showing progress in the full-screen page. */
@@ -180,7 +184,7 @@ function openFile(id){
       var pct=$("#file-load-pct");
       if(pct)pct.innerHTML='<button class="btn gold sm" id="file-retry">እንደገና ሞክር</button>';
       var rb=$("#file-retry");
-      if(rb)rb.onclick=function(){openFile(f.id)};
+      if(rb)rb.onclick=function(){openFileObject(f)};
     });
     return;
   }
