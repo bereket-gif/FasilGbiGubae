@@ -31,7 +31,7 @@ function netErrorMsg(err){
   /* Honest, friendly message only — never the raw browser error. */
   return navigator.onLine===false
     ? "ኢንተርኔት የለም። ግንኙነትዎን አብርተው እንደገና ይሞክሩ።"
-    : "ወደ ሰርቨሩ መገናኘት አልተቻለም። ኢንተርኔትዎን ፈትሹ እና እንደገና ይሞክሩ።";
+    : "ይቅርታ፣ አልተሳካም። እባክዎ እንደገና ይሞክሩ።";
 }
 
 /* ---------- Firebase Auth (REST) ----------
@@ -102,7 +102,7 @@ function normalizeContent(c){
      A real admin-written About text does not carry both markers. */
   if(c.about.body.indexOf("እዚህ ይጻፋሉ")>-1&&c.about.body.indexOf("በማንኛውም ጊዜ መቀየር ይችላል")>-1)c.about.body="";
   if(!c.about.body.trim())c.about.body="";
-  if(typeof c.driveClientId!=="string")c.driveClientId="";
+  if(typeof c.driveClientId!=="string"||!c.driveClientId.trim())c.driveClientId=DRIVE_DEFAULT_CLIENT_ID;
   c.news=c.news.filter(function(n){return n&&typeof n==="object"});
   c.announcements=c.announcements.filter(function(a){return a&&typeof a==="object"});
   c.files=c.files.filter(function(f){return f&&typeof f==="object"});
@@ -119,7 +119,7 @@ function authError(code){
     USER_DISABLED:"ይህ መለያ ተዘግቷል።",
     TOO_MANY_ATTEMPTS_TRY_LATER:"ብዙ ሙከራዎች ተደርገዋል። ትንሽ ቆይተው እንደገና ይሞክሩ።"
   };
-  return m[code]||"ችግር ተፈጥሯል። እንደገና ይሞክሩ። ("+(code||"network")+")";
+  return m[code]||"ይቅርታ፣ አልተሳካም። እባክዎ እንደገና ይሞክሩ።";
 }
 function saveSession(d,name){
   state.session={idToken:d.idToken,refreshToken:d.refreshToken,uid:d.localId,email:d.email,
@@ -243,7 +243,7 @@ function saveContent(){
   lsSet("fasil-content-cache",state.content);
   if(!state.session||!state.session.idToken){
     state.sync="err";renderSync();
-    toast("ወደ ኦንላይን መላክ አልተሳካም — እንደገና ይግቡ።");
+    toast("ይቅርታ፣ አልተሳካም። እባክዎ እንደገና ይሞክሩ።");
     return Promise.resolve(false);
   }
   var body=JSON.stringify(packDoc(state.content));
@@ -271,8 +271,8 @@ function saveContent(){
     contentSaveInFlight--;
     state.sync=saved?"on":"err";renderSync();
     if(saved&&!state.published)
-      toast("⚠️ ተቀምጧል፣ ግን ለአባላት ገና አልደረሰም — የአስተዳዳሪ ገጹን ይመልከቱ።");
-    if(!saved)toast("ወደ ኦንላይን መላክ አልተሳካም — ኢንተርኔትዎን ይፈትሹ።");
+      toast("⚠️ ተቀምጧል፣ ግን ለአባላት ገና አልደረሰም። እባክዎ እንደገና ይሞክሩ።");
+    if(!saved)toast("ይቅርታ፣ አልተሳካም። እባክዎ እንደገና ይሞክሩ።");
     return saved;
   });
 }
@@ -368,17 +368,26 @@ function deleteFileChunks(f){
    the admin's Google Drive, is shared "anyone with the link can
    view", and only its Drive link + name/size are saved in the
    Firebase content doc — so it syncs to every member, who opens it
-   full-screen through Drive's preview. This needs a one-time
-   Google OAuth Client ID (the admin pastes it in the admin page;
-   setup steps are shown there). The Client ID is a public
-   identifier, not a secret, so it is kept in the content doc and
-   syncs like everything else. Every upload lands in the ጉባኤ's
+   full-screen through Drive's preview. The one-time Google
+   setup is DONE: the OAuth Client ID below is embedded as the
+   default, so the admin never pastes anything. It was created
+   for origin https://bereket-gif.github.io; the admin signs
+   in with the folder owner's Google account when uploading.
+   The Client ID is a public
+   identifier, not a secret. Every upload lands in the ጉባኤ's
    Drive folder below. Saving into a folder the app did not create
    needs the full Drive scope (drive.file cannot write into a
    pre-existing folder), so only the admin ever signs in, with the
    Google account that owns that folder. */
 var DRIVE_MAX_BYTES=100*1024*1024;
 var DRIVE_FOLDER_ID="1TAn977rQFmGojAAmF5O9yz9M3wEe7n8L";
+var DRIVE_DEFAULT_CLIENT_ID="948251269853-jrqts3snveu6hegbrccmcmi5fpvnp1mv.apps.googleusercontent.com";
+/* Embedded default wins unless a different ID was saved in the
+   content doc; either way the admin never has to paste one. */
+function driveClientId(){
+  var stored=(state.content&&state.content.driveClientId||"").trim();
+  return stored||DRIVE_DEFAULT_CLIENT_ID;
+}
 var DRIVE_SCOPE="https://www.googleapis.com/auth/drive";
 var driveToken="",driveTokenExp=0,gisPromise=null;
 function loadGis(){

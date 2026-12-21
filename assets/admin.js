@@ -4,10 +4,7 @@ function viewAdmin(){
   var c=state.content;
   return '<div class="sec-head"><h2>👑 የአስተዳዳሪ ገጽ</h2></div>'+
   '<p class="mut small" style="margin:2px 2px 0">እዚህ የምትቀይረው ነገር ለሁሉም ተጠቃሚዎች ኦንላይን ይደርሳል።</p>'+
-  (state.published===false?'<div class="err" style="margin-top:12px">⚠️ <b>አንድ Firebase rule ይጎድላል።</b> ለውጦችዎ ተቀምጠዋል፣ ግን ለአባላት እስኪደርሱ ድረስ በ Firebase Console → Firestore → Rules ውስጥ ይህን ይጨምሩ፦'+
-    '<pre id="rule-text" style="white-space:pre-wrap;background:rgba(0,0,0,.08);padding:10px;border-radius:10px;font-size:.78rem;direction:ltr;text-align:left">'+
-    "match /fasilGbiGubae/{doc} {\n  allow read: if request.auth != null;\n  allow write: if request.auth != null &amp;&amp; request.auth.token.email == 'admin@fasil-gbi-gubae.app';\n}\nmatch /fasilUsers/{uid} {\n  allow read: if request.auth != null &amp;&amp; request.auth.token.email == 'admin@fasil-gbi-gubae.app';\n  allow write: if request.auth != null &amp;&amp; request.auth.uid == uid;\n}"+
-    '</pre><button class="btn sm gold" id="copy-rule">Rule ኮፒ አድርግ</button></div>':"")+
+  (state.published===false?'<div class="err" style="margin-top:12px">⚠️ እባክዎ እንደገና ይሞክሩ።</div>':"")+
   '<div class="admin-grid">'+
     '<button class="admin-tile" data-admin="news"><span class="ic">📣</span><b>ማስታወቂያ ጨምር / አርትዕ</b><span>'+(c.news||[]).length+' ማስታወቂያዎች</span></button>'+
     '<button class="admin-tile green" data-admin="ann"><span class="ic">📣</span><b>ማስታወቂያ ላክ</b><span>'+(c.announcements||[]).length+' ማስታወቂያዎች</span></button>'+
@@ -18,11 +15,6 @@ function viewAdmin(){
   '</div>';
 }
 function bindAdmin(){
-  var cr=$("#copy-rule");
-  if(cr)cr.onclick=function(){
-    var t=$("#rule-text").textContent;
-    if(navigator.clipboard)navigator.clipboard.writeText(t).then(function(){toast("Rule ተኮፕቷል ✓")});
-  };
   document.querySelectorAll("[data-admin]").forEach(function(b){
     b.onclick=function(){adminPanel(b.dataset.admin)};
   });
@@ -157,13 +149,13 @@ function setExistingAttach(st,entry){
 function uploadAttachment(st,file,title){
   var key=file.name+"|"+file.size+"|"+file.lastModified;
   if(st.pending&&st.pendingKey===key)return Promise.resolve(st.pending);
-  var c=state.content,clientId=(c.driveClientId||"").trim();
+  var clientId=driveClientId();
   if(file.size>DRIVE_MAX_BYTES)return Promise.reject(new Error("too-big"));
   if(!clientId)return Promise.reject(new Error("no-drive"));
-  attProgress(0,"ፋይሉን ወደ Google Drive በመላክ ላይ… Google መግባት ከጠየቀ ግባ።");
+  attProgress(0,"ፋይሉን በመላክ ላይ…");
   return driveUploadFile(file,clientId,function(sent,total){
     var pct=total?Math.round(sent/total*100):0;
-    attProgress(pct,"ወደ Google Drive በመላክ ላይ… "+fmtSize(sent)+" / "+fmtSize(total)+" ("+pct+"%)");
+    attProgress(pct,"ፋይሉን በመላክ ላይ… "+fmtSize(sent)+" / "+fmtSize(total)+" ("+pct+"%)");
   }).then(function(res){
     var att={id:uid(),title:title,fileName:file.name,mime:file.type||"",
       size:file.size,stored:"drive",driveId:res.id,driveFolderId:DRIVE_FOLDER_ID,
@@ -182,14 +174,13 @@ function submitAnnouncement(st,btn,title,apply,msg){
   st.busy=true;btn.disabled=true;
   var oldText=btn.textContent;btn.textContent="ፋይሉ በመላክ ላይ…";
   uploadAttachment(st,file,title).then(function(att){
-    attProgress(100,"ለአባላት በማድረስ ላይ (sync)…");
+    attProgress(100,"ለአባላት በማድረስ ላይ…");
     apply(att);afterSave(msg);
   }).catch(function(err){
     st.busy=false;btn.disabled=false;btn.textContent=oldText;
     var code=String((err&&err.message)||err);
     var m=code==="too-big"?"ፋይሉ ከ100 MB በላይ ነው። ትንሽ ፋይል ምረጥ፣ ወይም ፋይሉን አስወግደህ ማስታወቂያውን ብቻ ለጥፍ።"
-      :code==="no-drive"?"መጀመሪያ በ«ፋይል ጨምር» ውስጥ Google Drive ዝግጅቱን አድርግ፣ ወይም ፋይሉን አስወግደህ ማስታወቂያውን ብቻ ለጥፍ።"
-      :"ፋይሉን መላክ አልተሳካም። ኢንተርኔትህን ፈትሼ እንደገና ሞክር፣ ወይም ፋይሉን አስወግደህ ማስታወቂያውን ብቻ ለጥፍ።";
+      :"እባክዎ እንደገና ይሞክሩ።";
     attProgress(0,"⚠️ "+m);
     toast(m);
   });
@@ -288,20 +279,9 @@ function adminPanel(kind){
     }});
   }
   else if(kind==="files"){
-    var driveReady=!!(c.driveClientId||"").trim();
-    var setupSteps='<ol class="setup-steps">'+
-      '<li><a href="https://console.cloud.google.com/" target="_blank" rel="noopener noreferrer">console.cloud.google.com</a> ክፈት → አዲስ <b>Project</b> ፍጠር።</li>'+
-      '<li><b>APIs &amp; Services → Library</b> → <b>Google Drive API</b> ፈልግ → <b>Enable</b>።</li>'+
-      '<li><b>OAuth consent screen</b> → <b>External</b> → የapp ስምና ኢሜይልህን ሙላ → Save። ከዚያ <b>Test users</b> ውስጥ የራስህን Gmail ጨምር።</li>'+
-      '<li><b>Credentials → Create credentials → OAuth client ID</b> → <b>Web application</b>።</li>'+
-      '<li><b>Authorized JavaScript origins</b> ውስጥ የድረ-ገጹን አድራሻ ጨምር (ለምሳሌ <span dir="ltr">https://bereket-gif.github.io</span> — በመጨረሻው / አታድርግ)።</li>'+
-      '<li>የተፈጠረውን <b>Client ID</b> ኮፒ አድርገህ ከታች ለጥፈህ <b>አስቀምጥ</b> የሚለውን ጫን። አንድ ጊዜ ብቻ ነው።</li></ol>'+
-      '<p class="mut small">ከዚያ በኋላ ፋይል ስትመርጥ Google መግባት ይጠይቅሃል — የጉባኤው Drive folder ባለቤት የሆነውን የራስህን Google መለያ ተጠቀም። «Google hasn\'t verified this app» ካለ <b>Advanced → Go to … (unsafe)</b> የሚለውን ጫን (የራስህ app ነው)።</p>';
     p.innerHTML=
-    (driveReady?"":'<div class="card"><h3>☁️ Google Drive ዝግጅት (አንድ ጊዜ ብቻ)</h3>'+
-      '<p class="mut small">ፋይሎች በቀጥታ ወደ ጉባኤው Google Drive folder እንዲቀመጡ መጀመሪያ ይህን ዝግጅት አድርግ።</p>'+setupSteps+'</div>')+
     '<div class="card"><h3>📁 ፋይል ከስልክ / ኮምፒውተር ጨምር</h3>'+
-      '<p class="mut small">ፋይል ካለ በቀጥታ ወደ <a href="https://drive.google.com/drive/folders/1TAn977rQFmGojAAmF5O9yz9M3wEe7n8L" target="_blank" rel="noopener noreferrer">የጉባኤው Google Drive folder</a> ይቀመጣልና ለሁሉም አባላት ራሱ ይደርሳል (sync)። እስከ <b>100 MB</b>። ፋይል ከሌለ ባዶ ተወው — ስሙና መግለጫው ብቻ ይለጠፋል።</p>'+
+      '<p class="mut small">ፋይል ካለ ለሁሉም አባላት ራሱ ይደርሳል። እስከ <b>100 MB</b>። ፋይል ከሌለ ባዶ ተወው — ስሙና መግለጫው ብቻ ይለጠፋል።</p>'+
       '<div class="field"><label>የፋይሉ ስም</label><input id="f-title" placeholder="ለምሳሌ፡ የጸሎት መጽሐፍ PDF"></div>'+
       '<div class="field"><label>መግለጫ (ካለ)</label><input id="f-desc" placeholder="ስለ ፋይሉ አጭር መግለጫ"></div>'+
       '<div class="field"><label>ፋይል ምረጥ (ካለ ብቻ · እስከ 100 MB)</label><input id="f-file" type="file">'+
@@ -309,13 +289,8 @@ function adminPanel(kind){
       '<div id="f-progress" class="hidden"><div class="up-progress"><i id="f-progress-bar"></i></div>'+
       '<p class="mut small" id="f-progress-msg" style="margin:6px 0 0"></p></div>'+
       '<button class="btn gold block" id="f-drive" style="margin-top:14px">አትምና ለአባላት ላክ ✓</button></div>'+
-    '<details class="card"'+(driveReady?"":" open")+'>'+
-      '<summary style="font-weight:800;cursor:pointer">⚙️ Google Drive Client ID '+(driveReady?"(ተቀምጧል ✓)":"")+'</summary>'+
-      (driveReady?setupSteps:"")+
-      '<div class="field"><label>Client ID</label><input id="f-client" dir="ltr" placeholder="1234567890-abc….apps.googleusercontent.com" value="'+esc(c.driveClientId||"")+'"></div>'+
-      '<button class="btn block" id="f-client-save" style="margin-top:12px">Client ID አስቀምጥ ✓</button></details>'+
     (c.files||[]).map(function(f){
-      var where=f.stored==="drive"?"☁️ Google Drive":isStoredFile(f)?"Firebase doc":f.dataUrl?"Firebase doc":f.url?"🔗 ሊንክ":"ያለ ፋይል";
+      var where=(f.stored||f.dataUrl)?"📎 ፋይል":f.url?"🔗 ሊንክ":"ያለ ፋይል";
       return '<div class="row-item"><div class="grow"><b>'+esc(f.title)+'</b>'+
       '<div class="mut small">'+fmtDate(f.date)+(f.size?" · "+fmtSize(f.size):"")+' · '+where+'</div></div>'+
       '<button class="btn green sm" data-open-file="'+esc(f.id)+'">ክፈት ›</button>'+
@@ -345,15 +320,15 @@ function adminPanel(kind){
       if(!cur.files.some(function(f){return f&&String(f.id)===String(entry.id)}))
         cur.files.unshift(entry);
       pendingEntry=entry;
-      setProgress(100,"ለአባላት በማድረስ ላይ (sync)…");
+      setProgress(100,"ለአባላት በማድረስ ላይ…");
       return saveContent().then(function(ok){
         if(!ok){
           setBusy(false);
-          setProgress(100,"⚠️ ፋይሉ ተቀምጧል፣ ግን ለአባላት መላክ አልተሳካም። ኢንተርኔትዎን ፈትሹ እና እንደገና ይጫኑ።");
+          setProgress(100,"⚠️ እባክዎ እንደገና ይሞክሩ።");
           return;
         }
         if(state.published===false){
-          toast("⚠️ ፋይሉ ተቀምጧል፣ ግን ለአባላት ገና አልደረሰም — የአስተዳዳሪ ገጹን ይመልከቱ።");
+          toast("⚠️ እባክዎ እንደገና ይሞክሩ።");
           closeFullPage();render();return;
         }
         /* Read it back from the published doc before claiming it
@@ -362,8 +337,8 @@ function adminPanel(kind){
           if(seen===false&&!retried)return publishEntry(entry,msg,true);
           if(seen===false){
             setBusy(false);
-            setProgress(100,"⚠️ ፋይሉ ለአባላት መድረሱ አልተረጋገጠም። እንደገና ይጫኑ።");
-            toast("⚠️ ፋይሉ ለአባላት መድረሱ አልተረጋገጠም። እንደገና ይጫኑ።");
+            setProgress(100,"⚠️ እባክዎ እንደገና ይሞክሩ።");
+            toast("⚠️ እባክዎ እንደገና ይሞክሩ።");
             return;
           }
           toast(msg);closeFullPage();render();
@@ -383,15 +358,6 @@ function adminPanel(kind){
       info.textContent=file.name+" · "+fmtSize(file.size)+
         (file.size>DRIVE_MAX_BYTES?" — ከ100 MB በላይ ነው፤ ትንሽ ፋይል ምረጥ።":"");
     };
-    $("#f-client-save").onclick=function(){
-      var v=$("#f-client").value.trim();
-      if(v&&!/\.apps\.googleusercontent\.com$/.test(v))
-        return toast("Client ID ትክክል አይመስልም — …apps.googleusercontent.com መጨረስ አለበት።");
-      c.driveClientId=v;
-      saveContent().then(function(ok){
-        if(ok){toast(v?"Client ID ተቀምጧል ✓ አሁን ፋይል መስቀል ትችላለህ።":"Client ID ተሰርዟል።");adminPanel("files")}
-      });
-    };
     $("#f-drive").onclick=function(){
       if(busy)return;
       if(pendingEntry){setBusy(true);publishEntry(pendingEntry,"ፋይሉ ለአባላት ደርሷል ✓");return}
@@ -404,17 +370,12 @@ function adminPanel(kind){
       }
       if(pick.file.size>DRIVE_MAX_BYTES)
         return toast("ፋይሉ ከ100 MB በላይ ነው። ትንሽ ፋይል ምረጥ።");
-      var clientId=(c.driveClientId||"").trim();
-      if(!clientId){
-        toast("መጀመሪያ ከላይ ያለውን Google Drive ዝግጅት አድርግ (Client ID)።");
-        var sc=$("#full-scroll");if(sc)sc.scrollTop=0;
-        return;
-      }
+      var clientId=driveClientId();
       setBusy(true);
-      setProgress(0,"ወደ Google Drive በመላክ ላይ… Google መግባት ከጠየቀ ግባ።");
+      setProgress(0,"ፋይሉን በመላክ ላይ…");
       driveUploadFile(pick.file,clientId,function(sent,total){
         var pct=total?Math.round(sent/total*100):0;
-        setProgress(pct,"ወደ Google Drive በመላክ ላይ… "+fmtSize(sent)+" / "+fmtSize(total)+" ("+pct+"%)");
+        setProgress(pct,"ፋይሉን በመላክ ላይ… "+fmtSize(sent)+" / "+fmtSize(total)+" ("+pct+"%)");
       }).then(function(res){
         var entry={id:uid(),title:pick.title,desc:pick.desc,stored:"drive",
           driveId:res.id,driveFolderId:DRIVE_FOLDER_ID,
@@ -422,19 +383,12 @@ function adminPanel(kind){
           fileName:pick.file.name,mime:pick.file.type||"",size:pick.file.size,
           date:Date.now()};
         return publishEntry(entry,res.shared
-          ?"ፋይሉ ወደ Google Drive ተቀምጦ ለአባላት ደርሷል ✓"
-          :"⚠️ ፋይሉ ወደ Drive ተቀምጧል፣ ግን ሊንኩ ለሁሉም እንዲከፈት ማድረግ አልተሳካም — በDrive ውስጥ Share → Anyone with the link አድርግ።");
+          ?"ፋይሉ ተቀምጦ ለአባላት ደርሷል ✓"
+          :"⚠️ እባክዎ እንደገና ይሞክሩ።");
       }).catch(function(err){
         setBusy(false);
-        var code=String((err&&err.message)||err);
-        var msg=/oauth|access_denied|popup|closed/i.test(code)
-          ?"Google መግባቱ አልተሳካም። የfolder ባለቤቱን መለያ ተጠቅመህ እንደገና ሞክር።"
-          :/gis-load|network|timeout/i.test(code)
-          ?"ወደ Google መገናኘት አልተቻለም። ኢንተርኔትዎን ፈትሹ እና እንደገና ይሞክሩ።"
-          :/drive-session 4|drive-upload 4/.test(code)
-          ?"Drive እምቢ አለ። Drive API Enable መሆኑን፣ Client ID ትክክል መሆኑን እና የድረ-ገጹ አድራሻ በAuthorized JavaScript origins መኖሩን ፈትሽ።"
-          :"ወደ Google Drive መስቀል አልተሳካም። እንደገና ሞክር።";
-        setProgress(0,"⚠️ "+msg+" ("+code+")");
+        var msg="እባክዎ እንደገና ይሞክሩ።";
+        setProgress(0,"⚠️ "+msg);
         toast(msg);
       });
     };
@@ -492,6 +446,6 @@ function adminPanel(kind){
             '<div class="grow"><b>'+esc(u.name||"—")+'</b><div class="mut small" style="word-break:break-all">'+esc(u.email||"")+'</div>'+
             '<div class="mut small">የመጨረሻ መግባት: '+(u.lastSeen?fmtDate(u.lastSeen):"—")+'</div></div></div>';
         }).join(""):'<div class="card empty">እስካሁን የተመዘገበ አባል የለም።</div>');
-    }).catch(function(){if(document.contains(p))p.innerHTML='<div class="card empty">👥 የተጠቃሚ ዝርዝር ገና አይታይም።<br>ከላይ ያለውን Firebase rule ሲጨምሩ እዚህ ይታያል።</div>'});
+    }).catch(function(){if(document.contains(p))p.innerHTML='<div class="card empty">👥 ዝርዝሩን ማምጣት አልተቻለም።<br>እባክዎ እንደገና ይሞክሩ።</div>'});
   }
 }

@@ -1,7 +1,7 @@
 /* ---------- shared bits ---------- */
 /* Official ፋሲል ግቢ ጉባኤ logo (the round emblem Bereket sent):
    header + sign-in brand mark, and a big sticker in About. */
-var LOGO_SRC="assets/logo.webp?v=21";
+var LOGO_SRC="assets/logo.webp?v=24";
 function logoSticker(){
   return '<div class="sticker-wrap"><img class="logo-sticker" src="'+LOGO_SRC+
     '" alt="የፋሲል ግቢ ጉባኤ አርማ" width="512" height="512"></div>';
