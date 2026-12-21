@@ -102,6 +102,7 @@ function normalizeContent(c){
      A real admin-written About text does not carry both markers. */
   if(c.about.body.indexOf("እዚህ ይጻፋሉ")>-1&&c.about.body.indexOf("በማንኛውም ጊዜ መቀየር ይችላል")>-1)c.about.body="";
   if(!c.about.body.trim())c.about.body="";
+  if(typeof c.driveClientId!=="string")c.driveClientId="";
   c.news=c.news.filter(function(n){return n&&typeof n==="object"});
   c.announcements=c.announcements.filter(function(a){return a&&typeof a==="object"});
   c.files=c.files.filter(function(f){return f&&typeof f==="object"});
@@ -233,6 +234,217 @@ function registerUser(name,retried){
       if(!ok&&!retried)setTimeout(function(){registerUser(name,true)},12000);
       return ok;
     });
+}
+/* ---------- direct file upload: bytes saved in Firestore docs ----------
+   When the admin picks a file from phone/computer, the file itself
+   is saved directly into Firestore — split into chunk docs in the
+   same fasilGbiGubae collection (so the existing rule already
+   covers them: members read, only the admin writes). The content
+   doc carries only the file's name/size/chunk count, so it stays
+   small and syncs to every member as before; a member opening the
+   file downloads its chunk docs and reassembles it full-screen.
+   One Firestore doc holds at most ~1 MiB, so each chunk keeps
+   600,000 base64 characters (~450 KB of file) — safely under the
+   limit even wrapped in JSON. Files up to 10 MB upload this way;
+   bigger files still go in by link (URL). */
+var FILE_MAX_BYTES=10*1024*1024;
+var FILE_CHUNK_B64=600000;
+function fileChunkPath(id,i){return "fasilGbiGubae/file-"+id+"-"+i}
+function splitBase64(b64){
+  var out=[];
+  for(var i=0;i<b64.length;i+=FILE_CHUNK_B64)out.push(b64.slice(i,i+FILE_CHUNK_B64));
+  return out.length?out:[""];
+}
+/* Uploads chunks one by one (gentle on mobile data, and progress is
+   exact). Re-running with the same id overwrites the same docs, so
+   a retry after a dropped connection is always safe. */
+function uploadFileChunks(id,b64,onProgress){
+  var chunks=splitBase64(b64),total=chunks.length;
+  function step(i){
+    if(onProgress)onProgress(i,total);
+    if(i>=total)return Promise.resolve(total);
+    return fsFetch(fileChunkPath(id,i),{method:"PATCH",
+      body:JSON.stringify(packDoc({v:1,fileId:id,index:i,total:total,data:chunks[i]}))})
+      .then(function(r){
+        if(!r.ok)throw new Error("chunk "+r.status);
+        return step(i+1);
+      });
+  }
+  return step(0);
+}
+/* Downloads a stored file's chunks (a few at a time) and returns
+   the reassembled base64. */
+function downloadFileChunks(f,onProgress){
+  var total=f.chunks||0;
+  if(!total)return Promise.reject(new Error("no chunks"));
+  var parts=new Array(total),done=0,next=0;
+  function worker(){
+    if(next>=total)return Promise.resolve();
+    var i=next++;
+    return fsFetch(fileChunkPath(f.id,i)).then(function(r){
+      if(!r.ok)throw new Error("chunk "+r.status);
+      return r.json();
+    }).then(function(doc){
+      var d=docData(doc);
+      if(!d||typeof d.data!=="string")throw new Error("bad chunk");
+      parts[i]=d.data;done++;
+      if(onProgress)onProgress(done,total);
+      return worker();
+    });
+  }
+  var workers=[];
+  for(var w=0;w<Math.min(4,total);w++)workers.push(worker());
+  return Promise.all(workers).then(function(){return parts.join("")});
+}
+/* Best-effort cleanup when the admin deletes an uploaded file. */
+function deleteFileChunks(f){
+  var total=(f&&f.chunks)||0,chain=Promise.resolve();
+  for(var i=0;i<total;i++)(function(i){
+    chain=chain.then(function(){
+      return fsFetch(fileChunkPath(f.id,i),{method:"DELETE"}).catch(function(){});
+    });
+  })(i);
+  return chain;
+}
+/* ---------- Google Drive upload (the main way files are added) ----------
+   The admin picks a file on phone/computer; it uploads straight to
+   the admin's Google Drive, is shared "anyone with the link can
+   view", and only its Drive link + name/size are saved in the
+   Firebase content doc — so it syncs to every member, who opens it
+   full-screen through Drive's preview. This needs a one-time
+   Google OAuth Client ID (the admin pastes it in the admin page;
+   setup steps are shown there). The Client ID is a public
+   identifier, not a secret, so it is kept in the content doc and
+   syncs like everything else. Every upload lands in the ጉባኤ's
+   Drive folder below. Saving into a folder the app did not create
+   needs the full Drive scope (drive.file cannot write into a
+   pre-existing folder), so only the admin ever signs in, with the
+   Google account that owns that folder. */
+var DRIVE_MAX_BYTES=100*1024*1024;
+var DRIVE_FOLDER_ID="1TAn977rQFmGojAAmF5O9yz9M3wEe7n8L";
+var DRIVE_SCOPE="https://www.googleapis.com/auth/drive";
+var driveToken="",driveTokenExp=0,gisPromise=null;
+function loadGis(){
+  if(window.google&&google.accounts&&google.accounts.oauth2)return Promise.resolve();
+  if(gisPromise)return gisPromise;
+  gisPromise=new Promise(function(resolve,reject){
+    var s=document.createElement("script");
+    s.src="https://accounts.google.com/gsi/client";
+    s.async=true;
+    s.onload=function(){resolve()};
+    s.onerror=function(){gisPromise=null;reject(new Error("gis-load"))};
+    document.head.appendChild(s);
+  });
+  return gisPromise;
+}
+function driveAccessToken(clientId){
+  if(driveToken&&driveTokenExp-Date.now()>60000)return Promise.resolve(driveToken);
+  return loadGis().then(function(){
+    return new Promise(function(resolve,reject){
+      var settled=false;
+      var client=google.accounts.oauth2.initTokenClient({
+        client_id:clientId,scope:DRIVE_SCOPE,
+        callback:function(resp){
+          if(settled)return;settled=true;
+          if(resp&&resp.access_token){
+            driveToken=resp.access_token;
+            driveTokenExp=Date.now()+(parseInt(resp.expires_in||"3600",10)*1000);
+            resolve(driveToken);
+          }else reject(new Error((resp&&resp.error)||"oauth"));
+        },
+        error_callback:function(err){
+          if(settled)return;settled=true;
+          reject(new Error((err&&err.type)||"oauth-closed"));
+        }
+      });
+      client.requestAccessToken({prompt:""});
+    });
+  });
+}
+function driveFetch(token,url,opts){
+  opts=opts||{};
+  opts.headers=Object.assign({authorization:"Bearer "+token},opts.headers||{});
+  return fetch(url,opts);
+}
+/* One resumable-upload chunk via XHR, so upload progress is real. */
+function drivePutChunk(sessionUrl,file,start,end,onBytes){
+  return new Promise(function(resolve,reject){
+    var x=new XMLHttpRequest();
+    x.open("PUT",sessionUrl,true);
+    x.setRequestHeader("Content-Range","bytes "+start+"-"+(end-1)+"/"+file.size);
+    if(x.upload)x.upload.onprogress=function(e){
+      if(e.lengthComputable&&onBytes)onBytes(start+e.loaded);
+    };
+    x.onload=function(){
+      if(x.status===308){resolve({done:false});return}
+      if(x.status>=200&&x.status<300){
+        var d=null;try{d=JSON.parse(x.responseText)}catch(e){}
+        resolve({done:true,file:d});return;
+      }
+      reject(new Error("drive-upload "+x.status));
+    };
+    x.onerror=function(){reject(new Error("drive-network"))};
+    x.ontimeout=function(){reject(new Error("drive-timeout"))};
+    x.timeout=180000;
+    x.send(file.slice(start,end));
+  });
+}
+/* Uploads the file to Drive in 8 MiB resumable chunks, shares it
+   anyone-with-link view-only, and returns its links. onProgress
+   receives (bytesSent,totalBytes). */
+function driveUploadFile(file,clientId,onProgress){
+  var token="";
+  return driveAccessToken(clientId).then(function(t){
+    token=t;
+    return driveFetch(token,
+      "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,webViewLink,webContentLink",
+      {method:"POST",
+       headers:{"content-type":"application/json",
+         "x-upload-content-type":file.type||"application/octet-stream",
+         "x-upload-content-length":String(file.size)},
+       body:JSON.stringify({name:file.name,mimeType:file.type||"application/octet-stream",
+         parents:[DRIVE_FOLDER_ID]})});
+  }).then(function(r){
+    if(!r.ok)throw new Error("drive-session "+r.status);
+    var session=r.headers.get("location")||r.headers.get("Location");
+    if(!session)throw new Error("drive-session-nolocation");
+    var CHUNK=8*1024*1024,start=0;
+    function step(){
+      var end=Math.min(start+CHUNK,file.size);
+      return drivePutChunk(session,file,start,end,function(sent){
+        if(onProgress)onProgress(Math.min(sent,file.size),file.size);
+      }).then(function(res){
+        if(onProgress)onProgress(end,file.size);
+        if(res.done)return res.file;
+        start=end;
+        if(start>=file.size)throw new Error("drive-upload-incomplete");
+        return step();
+      });
+    }
+    if(file.size===0){
+      return drivePutChunk(session,file,0,0,null).then(function(res){return res.file});
+    }
+    return step();
+  }).then(function(created){
+    if(!created||!created.id)throw new Error("drive-nofile");
+    var id=created.id;
+    return driveFetch(token,"https://www.googleapis.com/drive/v3/files/"+encodeURIComponent(id)+"/permissions",
+      {method:"POST",headers:{"content-type":"application/json"},
+       body:JSON.stringify({role:"reader",type:"anyone"})})
+      .then(function(r){return r.ok})
+      .catch(function(){return false})
+      .then(function(shared){
+        return driveFetch(token,"https://www.googleapis.com/drive/v3/files/"+encodeURIComponent(id)+
+          "?fields=id,name,webViewLink,webContentLink,size,mimeType")
+          .then(function(r){return r.ok?r.json():created})
+          .catch(function(){return created})
+          .then(function(meta){
+            return {id:id,shared:shared,
+              webViewLink:meta.webViewLink||created.webViewLink||("https://drive.google.com/file/d/"+id+"/view"),
+              webContentLink:meta.webContentLink||created.webContentLink||""};
+          });
+      });
+  });
 }
 function loadUsers(){
   if(!state.session||!state.session.idToken)return Promise.reject(new Error("not signed in"));

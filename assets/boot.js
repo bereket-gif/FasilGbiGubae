@@ -13,8 +13,8 @@ if(state.session){
 }else{
   renderAuth();
 }
-setInterval(function(){if(state.session&&!document.hidden)loadContent(true).then(function(){if(state.view==="news"||state.view==="home")safeRender()}).catch(function(){})},45000);
+setInterval(function(){if(state.session&&!document.hidden)loadContent(true).then(function(){if(state.view==="news"||state.view==="home"||state.view==="files")safeRender()}).catch(function(){})},45000);
 document.addEventListener("visibilitychange",function(){if(!document.hidden&&state.session)loadContent(true).catch(function(){})});
 window.addEventListener("online",function(){
-  if(state.session)loadContent(true).then(function(){if(state.view==="news"||state.view==="home")safeRender()}).catch(function(){});
+  if(state.session)loadContent(true).then(function(){if(state.view==="news"||state.view==="home"||state.view==="files")safeRender()}).catch(function(){});
 });
