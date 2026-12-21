@@ -455,33 +455,90 @@ function fileToBase64(file){
 }
 /* POSTs {name,mimeType,base64} as text/plain JSON to the proxy and
    resolves {id,shared,webViewLink,webContentLink}. onProgress
-   receives (bytesSent,totalBytes) in file bytes. */
+   receives (bytesSent,totalBytes) in file bytes.
+   CRITICAL: never attach an XMLHttpRequest upload-progress
+   listener (x.upload.onprogress) here. A listener makes the
+   browser treat the request as non-simple and send a CORS
+   preflight first; the upload proxy does not answer preflights,
+   so the browser blocks the POST before it is ever sent and
+   every upload fails with "try again" — even a 69 KB PDF —
+   while the same POST succeeds from curl and from fetch.
+   Verified 2026-12-21 in a real browser against the live proxy:
+   XHR with the listener fails 100%, XHR without it and fetch
+   both succeed and return the file id. So the upload goes by
+   fetch (XHR without any upload listener as a second transport),
+   and progress is an estimate capped at 95% until the proxy
+   confirms, then 100%. */
+function parseProxyUpload(status,text){
+  var d=null;try{d=JSON.parse(text)}catch(e){}
+  var id=d&&(d.id||d.fileId||d.driveId||(d.file&&d.file.id));
+  if(status>=200&&status<300&&d&&id&&d.ok!==false&&d.success!==false&&!d.error)
+    return {id:id,shared:d.shared!==false,
+      webViewLink:d.webViewLink||d.url||d.link||("https://drive.google.com/file/d/"+id+"/view"),
+      webContentLink:d.webContentLink||d.downloadUrl||""};
+  throw new Error("upload-proxy "+status);
+}
 function proxyUploadFile(file,onProgress){
   if(onProgress)onProgress(0,file.size);
   return fileToBase64(file).then(function(base64){
-    return new Promise(function(resolve,reject){
-      var x=new XMLHttpRequest();
-      x.open("POST",DRIVE_UPLOAD_PROXY_URL,true);
-      x.setRequestHeader("Content-Type","text/plain;charset=utf-8");
-      if(x.upload)x.upload.onprogress=function(e){
-        if(e.lengthComputable&&e.total>0&&onProgress)
-          onProgress(Math.min(file.size,Math.round(e.loaded/e.total*file.size)),file.size);
-      };
-      x.onload=function(){
-        var d=null;try{d=JSON.parse(x.responseText)}catch(e){}
-        var id=d&&(d.id||d.fileId||d.driveId||(d.file&&d.file.id));
-        if(x.status>=200&&x.status<300&&d&&id&&d.ok!==false&&d.success!==false&&!d.error)
-          resolve({id:id,shared:d.shared!==false,
-            webViewLink:d.webViewLink||d.url||d.link||("https://drive.google.com/file/d/"+id+"/view"),
-            webContentLink:d.webContentLink||d.downloadUrl||""});
-        else reject(new Error("upload-proxy "+x.status));
-      };
-      x.onerror=function(){reject(new Error("upload-proxy-network"))};
-      x.ontimeout=function(){reject(new Error("upload-proxy-timeout"))};
-      x.timeout=600000;
-      x.send(JSON.stringify({name:file.name,
-        mimeType:bestFileMime(file),base64:base64}));
-    });
+    var body=JSON.stringify({name:file.name,
+      mimeType:bestFileMime(file),base64:base64});
+    /* Estimated progress only (see above): eases toward 95% over
+       a duration guessed from the file size, never claims done
+       before the proxy answers. */
+    var started=Date.now(),estMs=2000+file.size/150,ticker=null;
+    if(onProgress)ticker=setInterval(function(){
+      var pct=Math.min(95,Math.round(95*(1-Math.exp(-(Date.now()-started)/estMs))));
+      onProgress(Math.round(file.size*pct/100),file.size);
+    },400);
+    function done(res){
+      if(ticker)clearInterval(ticker);
+      if(onProgress)onProgress(file.size,file.size);
+      return res;
+    }
+    function failed(err){
+      if(ticker)clearInterval(ticker);
+      throw err;
+    }
+    function viaFetch(){
+      var o={method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+        redirect:"follow",
+        headers:{"Content-Type":"text/plain;charset=utf-8"},body:body},timer=null;
+      try{
+        var ctrl=new AbortController();o.signal=ctrl.signal;
+        timer=setTimeout(function(){ctrl.abort()},600000);
+      }catch(e){}
+      return fetch(DRIVE_UPLOAD_PROXY_URL,o).then(function(r){
+        if(timer)clearTimeout(timer);
+        return r.text().then(function(t){return parseProxyUpload(r.status,t)});
+      },function(err){if(timer)clearTimeout(timer);throw err});
+    }
+    function viaXhr(){
+      return new Promise(function(resolve,reject){
+        var x=new XMLHttpRequest();
+        x.open("POST",DRIVE_UPLOAD_PROXY_URL,true);
+        x.setRequestHeader("Content-Type","text/plain;charset=utf-8");
+        /* No x.upload listener — see the warning above. */
+        x.onload=function(){
+          try{resolve(parseProxyUpload(x.status,x.responseText))}
+          catch(e){reject(e)}
+        };
+        x.onerror=function(){reject(new Error("upload-proxy-network"))};
+        x.ontimeout=function(){reject(new Error("upload-proxy-timeout"))};
+        x.timeout=600000;
+        x.send(body);
+      });
+    }
+    /* fetch first; if that transport is blocked on this browser,
+       one retry over XHR. A retry can only duplicate the file in
+       the folder if the first attempt reached the proxy but its
+       answer could not be read — the published entry always
+       points at the copy whose id was actually returned. */
+    return viaFetch().catch(function(fetchErr){
+      if(fetchErr&&/^upload-proxy \d+$/.test(String(fetchErr.message||"")))
+        throw fetchErr; /* proxy answered and refused: retrying won't help */
+      return viaXhr().catch(function(){throw fetchErr});
+    }).then(done,failed);
   });
 }
 function driveUploadFile(file,onProgress){

@@ -154,7 +154,7 @@ function uploadAttachment(st,file,title){
   attProgress(0,"ፋይሉን በመላክ ላይ…");
   return driveUploadFile(file,function(sent,total){
     var pct=total?Math.round(sent/total*100):0;
-    attProgress(pct,"ፋይሉን በመላክ ላይ… "+fmtSize(sent)+" / "+fmtSize(total)+" ("+pct+"%)");
+    attProgress(pct,"ፋይሉን በመላክ ላይ… "+fmtSize(total)+" ("+pct+"%)");
   }).then(function(res){
     var att={id:uid(),title:title,fileName:file.name,mime:bestFileMime(file),
       size:file.size,stored:"drive",driveId:res.id,driveFolderId:DRIVE_FOLDER_ID,
@@ -373,7 +373,7 @@ function adminPanel(kind){
       setProgress(0,"ፋይሉን በመላክ ላይ…");
       driveUploadFile(pick.file,function(sent,total){
         var pct=total?Math.round(sent/total*100):0;
-        setProgress(pct,"ፋይሉን በመላክ ላይ… "+fmtSize(sent)+" / "+fmtSize(total)+" ("+pct+"%)");
+        setProgress(pct,"ፋይሉን በመላክ ላይ… "+fmtSize(total)+" ("+pct+"%)");
       }).then(function(res){
         var entry={id:uid(),title:pick.title,desc:pick.desc,stored:"drive",
           driveId:res.id,driveFolderId:DRIVE_FOLDER_ID,
