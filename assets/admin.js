@@ -9,7 +9,7 @@ function viewAdmin(){
     "match /fasilGbiGubae/{doc} {\n  allow read: if request.auth != null;\n  allow write: if request.auth != null &amp;&amp; request.auth.token.email == 'admin@fasil-gbi-gubae.app';\n}\nmatch /fasilUsers/{uid} {\n  allow read: if request.auth != null &amp;&amp; request.auth.token.email == 'admin@fasil-gbi-gubae.app';\n  allow write: if request.auth != null &amp;&amp; request.auth.uid == uid;\n}"+
     '</pre><button class="btn sm gold" id="copy-rule">Rule ኮፒ አድርግ</button></div>':"")+
   '<div class="admin-grid">'+
-    '<button class="admin-tile" data-admin="news"><span class="ic">📰</span><b>ዜና ጨምር / አርትዕ</b><span>'+(c.news||[]).length+' ዜናዎች</span></button>'+
+    '<button class="admin-tile" data-admin="news"><span class="ic">📣</span><b>ማስታወቂያ ጨምር / አርትዕ</b><span>'+(c.news||[]).length+' ማስታወቂያዎች</span></button>'+
     '<button class="admin-tile green" data-admin="ann"><span class="ic">📣</span><b>ማስታወቂያ ላክ</b><span>'+(c.announcements||[]).length+' ማስታወቂያዎች</span></button>'+
     '<button class="admin-tile gold" data-admin="files"><span class="ic">📁</span><b>ፋይል ጨምር</b><span>'+(c.files||[]).length+' ፋይሎች</span></button>'+
     '<button class="admin-tile" data-admin="lyrics"><span class="ic">🎵</span><b>መዝሙር ጨምር</b><span>'+(c.lyricsExtra||[]).length+' የተጨመሩ</span></button>'+
@@ -35,11 +35,11 @@ function afterSave(msg){
 function adminPanel(kind){
   var c=state.content,p=$("#admin-panel");if(!p)return;
   if(kind==="news"){
-    p.innerHTML='<div class="card"><h3>📰 አዲስ ዜና</h3>'+
-      '<div class="field"><label>ርዕስ</label><input id="f-title" placeholder="የዜና ርዕስ"></div>'+
-      '<div class="field"><label>ጽሑፍ</label><textarea id="f-body" placeholder="የዜናውን ዝርዝር ይጻፉ…"></textarea></div>'+
+    p.innerHTML='<div class="card"><h3>📣 አዲስ ማስታወቂያ</h3>'+
+      '<div class="field"><label>ርዕስ</label><input id="f-title" placeholder="የማስታወቂያ ርዕስ"></div>'+
+      '<div class="field"><label>ጽሑፍ</label><textarea id="f-body" placeholder="የማስታወቂያውን ዝርዝር ይጻፉ…"></textarea></div>'+
       '<div class="field"><label>የምስል ሊንክ (ካለ)</label><input id="f-image" placeholder="https://…"></div>'+
-      '<button class="btn block" id="f-save" style="margin-top:14px">ዜናውን አትም ✓</button></div>'+
+      '<button class="btn block" id="f-save" style="margin-top:14px">ማስታወቂያውን አትም ✓</button></div>'+
       (c.news||[]).map(function(n){
         return '<div class="row-item"><div class="grow"><b>'+esc(n.title)+'</b><div class="mut small">'+fmtDate(n.date)+'</div></div>'+
         '<button class="btn ghost sm" data-edit-news="'+esc(n.id)+'">አርትዕ</button>'+
@@ -49,10 +49,10 @@ function adminPanel(kind){
       var t=$("#f-title").value.trim(),b=$("#f-body").value.trim();
       if(!t||!b)return toast("ርዕስ እና ጽሑፍ ይጻፉ።");
       c.news.unshift({id:uid(),title:t,body:b,image:$("#f-image").value.trim(),date:Date.now()});
-      afterSave("ዜናው ታትሟል ✓");
+      afterSave("ማስታወቂያው ታትሟል ✓");
     };
     p.querySelectorAll("[data-del-news]").forEach(function(b){b.onclick=function(){
-      c.news=c.news.filter(function(n){return n.id!==b.dataset.delNews});afterSave("ዜናው ተሰርዟል።");
+      c.news=c.news.filter(function(n){return n.id!==b.dataset.delNews});afterSave("ማስታወቂያው ተሰርዟል።");
     }});
     p.querySelectorAll("[data-edit-news]").forEach(function(b){b.onclick=function(){
       var n=c.news.filter(function(x){return x.id===b.dataset.editNews})[0];if(!n)return;
@@ -60,7 +60,7 @@ function adminPanel(kind){
       $("#f-save").textContent="ለውጡን አስቀምጥ ✓";
       $("#f-save").onclick=function(){
         n.title=$("#f-title").value.trim();n.body=$("#f-body").value.trim();n.image=$("#f-image").value.trim();
-        afterSave("ዜናው ተቀይሯል ✓");
+        afterSave("ማስታወቂያው ተቀይሯል ✓");
       };
       window.scrollTo(0,0);
     }});

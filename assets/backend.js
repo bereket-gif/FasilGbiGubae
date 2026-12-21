@@ -97,6 +97,11 @@ function normalizeContent(c){
   if(!c.about||typeof c.about!=="object")c.about=JSON.parse(JSON.stringify(SEED.about));
   if(typeof c.about.title!=="string")c.about.title=SEED.about.title;
   if(typeof c.about.body!=="string")c.about.body=SEED.about.body;
+  /* The old placeholder About text was removed at the owner's order:
+     strip it from cached/online content too, so it never reappears.
+     A real admin-written About text does not carry both markers. */
+  if(c.about.body.indexOf("እዚህ ይጻፋሉ")>-1&&c.about.body.indexOf("በማንኛውም ጊዜ መቀየር ይችላል")>-1)c.about.body="";
+  if(!c.about.body.trim())c.about.body="";
   c.news=c.news.filter(function(n){return n&&typeof n==="object"});
   c.announcements=c.announcements.filter(function(a){return a&&typeof a==="object"});
   c.files=c.files.filter(function(f){return f&&typeof f==="object"});

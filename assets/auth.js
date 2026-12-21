@@ -30,7 +30,7 @@ function renderAuth(msg,okMsg){
       (msg?'<div class="err">'+esc(msg)+'</div>':"")+
       (okMsg?'<div class="ok">'+esc(okMsg)+'</div>':"")+
     '</div>'+
-    '<p class="mut small" style="text-align:center;margin-top:14px">ዜና · ማስታወቂያ · መዝሙር · ፋይሎች — ሁሉም በአንድ ቦታ</p>'+
+    '<p class="mut small" style="text-align:center;margin-top:14px">ማስታወቂያዎች · መዝሙር · ፋይሎች — ሁሉም በአንድ ቦታ</p>'+
   '</div>';
   Object.keys(keep).forEach(function(id){
     var el=document.getElementById(id);if(el&&keep[id])el.value=keep[id];

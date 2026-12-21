@@ -37,11 +37,11 @@ h1,h2,h3{font-family:"Noto Serif Ethiopic","Noto Sans Ethiopic",serif;line-heigh
 .sec-head h2{font-size:1.18rem}
 .sec-head .more{margin-left:auto;background:none;border:none;color:var(--wine2);font-weight:700;min-height:36px;padding:6px 8px}
 @media (prefers-color-scheme:dark){.sec-head .more{color:var(--gold2)}}
-.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}
 .tile{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 6px 10px;text-align:center;font-weight:700;font-size:.9rem;min-height:84px;box-shadow:0 3px 12px rgba(90,40,20,.06)}
 .tile .ic{font-size:1.5rem;display:block;margin-bottom:4px}
 .tile:active{transform:scale(.97)}
-@media(max-width:420px){.tiles{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:420px){.tile{font-size:.85rem;padding:12px 2px 8px}}
 .news-item{display:flex;gap:12px;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;margin-top:10px;align-items:center}
 .news-item img{width:74px;height:74px;object-fit:cover;border-radius:12px;flex:0 0 74px}
 .news-thumb{width:74px;height:74px;flex:0 0 74px;border-radius:12px;background:linear-gradient(135deg,var(--wine2),var(--gold));color:#fdf3dd;display:flex;align-items:center;justify-content:center;font-size:1.7rem}
@@ -62,7 +62,7 @@ h1,h2,h3{font-family:"Noto Serif Ethiopic","Noto Sans Ethiopic",serif;line-heigh
 /* bottom nav */
 .bottomnav{position:fixed;left:0;right:0;bottom:0;z-index:50;background:var(--nav);backdrop-filter:blur(10px);border-top:1px solid var(--line);padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px))}
 .bottomnav-in{max-width:860px;margin:0 auto;display:grid;grid-template-columns:repeat(5,1fr)}
-.nav-btn{background:none;border:none;padding:8px 2px 6px;min-height:58px;color:var(--mut);font-size:.78rem;font-weight:700;display:flex;flex-direction:column;align-items:center;gap:2px}
+.nav-btn{background:none;border:none;padding:8px 1px 6px;min-height:58px;color:var(--mut);font-size:.72rem;font-weight:700;white-space:nowrap;display:flex;flex-direction:column;align-items:center;gap:2px}
 .nav-btn .ic{font-size:1.28rem;line-height:1}
 .nav-btn.active{color:var(--wine2)}
 @media (prefers-color-scheme:dark){.nav-btn.active{color:var(--gold2)}}
@@ -140,9 +140,7 @@ h1,h2,h3{font-family:"Noto Serif Ethiopic","Noto Sans Ethiopic",serif;line-heigh
 .menu-item .ic{font-size:1.3rem}
 .menu-item .arr{margin-left:auto;color:var(--mut)}
 .hidden{display:none!important}
-/* home: news first, detailed cards */
-.home-news-head{margin-top:16px}
-.home-news-head h2{font-size:1.35rem}
+/* home bottom: ማስታወቂያዎች detailed cards */
 .news-detail{background:var(--card);border:1px solid var(--line);border-radius:20px;overflow:hidden;margin-top:12px;box-shadow:0 3px 14px rgba(90,40,20,.06);display:flex;flex-direction:column}
 .news-detail>img{width:100%;aspect-ratio:16/8.5;object-fit:cover}
 .news-detail-thumb{aspect-ratio:16/6;background:linear-gradient(135deg,var(--wine2),var(--gold));color:#fdf3dd;display:flex;align-items:center;justify-content:center;font-size:2.4rem}

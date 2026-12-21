@@ -1,5 +1,5 @@
 /* ---------- app shell ---------- */
-var NAV=[["home","🏠","መነሻ"],["news","📰","ዜና"],["lyrics","🎵","መዝሙር"],["files","📁","ፋይሎች"],["more","☰","ተጨማሪ"]];
+var NAV=[["home","🏠","መነሻ"],["news","📣","ማስታወቂያዎች"],["lyrics","🎵","መዝሙር"],["files","📁","ፋይሎች"],["more","☰","ተጨማሪ"]];
 function render(){
   if(!state.session){renderAuth();return}
   var v=state.view;
@@ -14,7 +14,7 @@ function render(){
   $("#root").innerHTML=
   '<header class="topbar"><div class="topbar-in">'+
     '<div class="cross">'+CROSS+'</div>'+
-    '<div><h1>ፋሲል ግቢ ጉባኤ</h1><div class="sub">'+(state.admin?"አስተዳዳሪ · Admin":"እግዚአብሔር ይመስገን")+'</div></div>'+
+    '<div><h1>ፋሲል ግቢ ጉባኤ</h1><div class="sub">እግዚአብሔር ይመስገን</div></div>'+
     '<div class="top-actions"><span class="sync-dot" id="sync-dot"></span>'+
     '<button class="icon-btn" id="refresh-btn" aria-label="አድስ">↻</button></div>'+
   '</div><div class="pattern"></div></header>'+
